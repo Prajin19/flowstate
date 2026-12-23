@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+
+# Build output
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+
+# Hosting, logs, coverage
+.vercel/
+coverage/
+*.log
+
+# Database backups
+backups/
+*.dump
+
+# Python classifier
+ml-classifier/.venv/
+__pycache__/
+.pytest_cache/
+# Your own activity titles, saved as training feedback
+ml-classifier/data/feedback_corrections.jsonl
+
+# OS / editor
+.DS_Store
+Thumbs.db

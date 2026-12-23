@@ -1,0 +1,321 @@
+text,label
+"Ship core API integration",PRODUCTIVE
+"Write unit tests for queue service",PRODUCTIVE
+"Debug authentication token refresh bug",PRODUCTIVE
+"Refactor React state management",PRODUCTIVE
+"Review pull requests from team",PRODUCTIVE
+"Design PostgreSQL database schema",PRODUCTIVE
+"Prepare quarterly product roadmap deck",PRODUCTIVE
+"Study dynamic programming problems",PRODUCTIVE
+"Practice SQL window functions and joins",PRODUCTIVE
+"Draft architecture design document",PRODUCTIVE
+"Optimize Next.js bundle compile time",PRODUCTIVE
+"Implement REST API rate limiting",PRODUCTIVE
+"Write technical blog post on caching",PRODUCTIVE
+"Analyze user retention funnel metrics",PRODUCTIVE
+"Complete calculus problem set",PRODUCTIVE
+"Build automated CI/CD pipeline",PRODUCTIVE
+"Research vector search indexing",PRODUCTIVE
+"Conduct sprint planning and backlog grooming",PRODUCTIVE
+"Fix memory leak in worker process",PRODUCTIVE
+"Prepare slides for client demo",PRODUCTIVE
+"Read distributed systems textbook chapter",PRODUCTIVE
+"Write cover letter and update resume",PRODUCTIVE
+"Benchmark database query performance",PRODUCTIVE
+"Set up Docker compose environment",PRODUCTIVE
+"Outline thesis introduction section",PRODUCTIVE
+"Audit API security permissions",PRODUCTIVE
+"Code new onboarding flow components",PRODUCTIVE
+"Learn TypeScript generics and utility types",PRODUCTIVE
+"Respond to important client project emails",PRODUCTIVE
+"Organize project sprint tickets in Jira",PRODUCTIVE
+"Build financial forecast spreadsheet",PRODUCTIVE
+"Practice system design interview scenarios",PRODUCTIVE
+"Document REST endpoints with OpenAPI",PRODUCTIVE
+"Migrate legacy scripts to Python",PRODUCTIVE
+"Create wireframe prototypes in Figma",PRODUCTIVE
+"Debug failing integration tests",PRODUCTIVE
+"Train scikit-learn text classification model",PRODUCTIVE
+"Write weekly engineering status update",PRODUCTIVE
+"Solve LeetCode graph traversal exercises",PRODUCTIVE
+"Pair programming on checkout flow",PRODUCTIVE
+"Summarize research paper findings",PRODUCTIVE
+"Clean up technical debt in services layer",PRODUCTIVE
+"Configure Prometheus monitoring alerts",PRODUCTIVE
+"Plan Q1 OKRs and deliverables",PRODUCTIVE
+"Practice Spanish vocabulary flashcards",PRODUCTIVE
+"Study cloud networking fundamentals",PRODUCTIVE
+"Implement webhook signature verification",PRODUCTIVE
+"Edit product launch announcement draft",PRODUCTIVE
+"Profile frontend rendering performance",PRODUCTIVE
+"Compile competitive analysis report",PRODUCTIVE
+"Finish backend CRUD endpoints",PRODUCTIVE
+"Draft proposal for new feature",PRODUCTIVE
+"Morning walk in the park",RESTORATIVE
+"Guided breathing and meditation",RESTORATIVE
+"20-minute afternoon power nap",RESTORATIVE
+"Full body stretching routine",RESTORATIVE
+"Evening yoga and mobility session",RESTORATIVE
+"Drink water and hydration break",RESTORATIVE
+"Step outside for fresh air and sunlight",RESTORATIVE
+"Gratitude journaling before bed",RESTORATIVE
+"Foam rolling and back decompression",RESTORATIVE
+"Rest eyes away from screens for 15 minutes",RESTORATIVE
+"Take a warm relaxing shower",RESTORATIVE
+"Listen to calm ambient rain sounds",RESTORATIVE
+"Slow mindful tea break on balcony",RESTORATIVE
+"Light mobility warm-up and neck stretches",RESTORATIVE
+"Progressive muscle relaxation exercise",RESTORATIVE
+"Afternoon coffee break away from desk",RESTORATIVE
+"Mindful reflection and mood check-in",RESTORATIVE
+"Gentle recovery jog around the block",RESTORATIVE
+"Read fiction book for relaxation",RESTORATIVE
+"Sit quietly and decompress after meetings",RESTORATIVE
+"Do 10 minutes of box breathing",RESTORATIVE
+"Sunset walk without phone",RESTORATIVE
+"Wrist and posture reset exercises",RESTORATIVE
+"Take lunch break mindfully outside",RESTORATIVE
+"Evening wind-down skincare routine",RESTORATIVE
+"Deep sleep preparation and digital detox",RESTORATIVE
+"Herbal tea and quiet music break",RESTORATIVE
+"Cat-cow and thoracic spine stretches",RESTORATIVE
+"Spend quiet time in garden",RESTORATIVE
+"Meditation timer for 15 minutes",RESTORATIVE
+"Short nap to recharge energy",RESTORATIVE
+"Walk the dog in neighborhood",RESTORATIVE
+"Relaxing bath with epsom salts",RESTORATIVE
+"Tai chi slow movement practice",RESTORATIVE
+"Unplug and rest on the couch",RESTORATIVE
+"Hydrate and eat a healthy fruit snack",RESTORATIVE
+"Physical therapy shoulder rehab stretches",RESTORATIVE
+"Mental reset between deep work blocks",RESTORATIVE
+"Take a screen-free lunch walk",RESTORATIVE
+"Gentle breathwork to lower stress",RESTORATIVE
+"Light journaling about today",RESTORATIVE
+"Quiet porch sitting and birdsong",RESTORATIVE
+"Slow walk to clear my head",RESTORATIVE
+"Afternoon stretch and posture check",RESTORATIVE
+"Rest and recover after workout",RESTORATIVE
+"Calm down with deep inhales",RESTORATIVE
+"Take vitamin and stretch legs",RESTORATIVE
+"Sit in silence for 10 minutes",RESTORATIVE
+"Evening stretch before sleep",RESTORATIVE
+"Mindful breathing break",RESTORATIVE
+"Refresh with cold water splash",RESTORATIVE
+"Decompress and unwind",RESTORATIVE
+"Buy groceries for the week",ESSENTIAL
+"Pay electricity and internet bills",ESSENTIAL
+"Schedule dentist checkup appointment",ESSENTIAL
+"Do laundry and fold clothes",ESSENTIAL
+"Clean kitchen counters and wash dishes",ESSENTIAL
+"Cook healthy dinner for tonight",ESSENTIAL
+"Pick up prescription from pharmacy",ESSENTIAL
+"Renew car insurance policy",ESSENTIAL
+"File annual income tax return",ESSENTIAL
+"Take car in for oil change service",ESSENTIAL
+"Vacuum living room and mop floor",ESSENTIAL
+"Order pet food and household supplies",ESSENTIAL
+"Call bank regarding credit card statement",ESSENTIAL
+"Pack suitcase for upcoming trip",ESSENTIAL
+"Renew passport application paperwork",ESSENTIAL
+"Meal prep lunches for workweek",ESSENTIAL
+"Take out trash and recycling bins",ESSENTIAL
+"Book annual health physical exam",ESSENTIAL
+"Fix leaking bathroom faucet",ESSENTIAL
+"Submit rent payment to landlord",ESSENTIAL
+"Organize tax receipts and invoices",ESSENTIAL
+"Pick up dry cleaning before 6pm",ESSENTIAL
+"Water indoor houseplants",ESSENTIAL
+"Check smoke detector batteries",ESSENTIAL
+"Drop off package at post office",ESSENTIAL
+"Clean out refrigerator expired items",ESSENTIAL
+"Update emergency contact information",ESSENTIAL
+"Buy birthday gift for mom",ESSENTIAL
+"Schedule plumber visit for sink",ESSENTIAL
+"Review monthly household budget",ESSENTIAL
+"Refill car fuel tank",ESSENTIAL
+"Wash bed sheets and towels",ESSENTIAL
+"Sign school permission slip",ESSENTIAL
+"Verify utility auto-pay settings",ESSENTIAL
+"Schedule veterinary vaccination for cat",ESSENTIAL
+"Replace air filter in AC unit",ESSENTIAL
+"Restock pantry staples and coffee",ESSENTIAL
+"Sort mail and shred sensitive documents",ESSENTIAL
+"Pay monthly water bill online",ESSENTIAL
+"Go to DMV to renew driver license",ESSENTIAL
+"Make doctor appointment for blood test",ESSENTIAL
+"Buy toiletries and toothpaste",ESSENTIAL
+"Prepare breakfast and pack lunch",ESSENTIAL
+"Cancel unused gym subscription",ESSENTIAL
+"Inspect roof gutter before rain",ESSENTIAL
+"Pick up kids from soccer practice",ESSENTIAL
+"Register vehicle tags online",ESSENTIAL
+"Clean bathroom mirror and sink",ESSENTIAL
+"Transfer funds to savings account",ESSENTIAL
+"Charge laptop and phone cables",ESSENTIAL
+"Backup important personal documents",ESSENTIAL
+"Drop off library books",ESSENTIAL
+"Watch new sci-fi movie on Netflix",ENTERTAINMENT
+"Play Valorant ranked matches with friends",ENTERTAINMENT
+"Watch Champions League football match",ENTERTAINMENT
+"Scroll YouTube tech review videos",ENTERTAINMENT
+"Listen to comedy podcast episode",ENTERTAINMENT
+"Play Elden Ring on PlayStation",ENTERTAINMENT
+"Binge watch anime series episodes",ENTERTAINMENT
+"Go to cinema for evening movie",ENTERTAINMENT
+"Browse Reddit gaming memes",ENTERTAINMENT
+"Play online blitz chess games",ENTERTAINMENT
+"Watch stand-up comedy special",ENTERTAINMENT
+"Stream Spotify Discover Weekly playlist",ENTERTAINMENT
+"Watch live Twitch gaming stream",ENTERTAINMENT
+"Play FIFA match with roommate",ENTERTAINMENT
+"Watch cricket match highlights",ENTERTAINMENT
+"Play Stardew Valley cozy session",ENTERTAINMENT
+"Catch up on latest TV series finale",ENTERTAINMENT
+"Explore indie games on Steam",ENTERTAINMENT
+"Watch cooking competition show",ENTERTAINMENT
+"Play board games with family",ENTERTAINMENT
+"Scroll Instagram reels for fun",ENTERTAINMENT
+"Watch movie trailer reactions",ENTERTAINMENT
+"Play Mario Kart tournament",ENTERTAINMENT
+"Listen to true crime podcast",ENTERTAINMENT
+"Watch NBA basketball playoffs",ENTERTAINMENT
+"Read comic books or manga chapters",ENTERTAINMENT
+"Play Minecraft creative build",ENTERTAINMENT
+"Watch documentary film on Prime Video",ENTERTAINMENT
+"Hang out on Discord voice chat gaming",ENTERTAINMENT
+"Watch late night talk show clips",ENTERTAINMENT
+"Play guitar for fun and jam",ENTERTAINMENT
+"Watch Formula 1 qualifying race",ENTERTAINMENT
+"Play Counter-Strike casual match",ENTERTAINMENT
+"Catch a concert livestream",ENTERTAINMENT
+"Watch new Netflix comedy series",ENTERTAINMENT
+"Play mobile puzzle game",ENTERTAINMENT
+"Watch movie night with popcorn",ENTERTAINMENT
+"Scroll TikTok entertainment feed",ENTERTAINMENT
+"Listen to new album release",ENTERTAINMENT
+"Play Baldur's Gate campaign",ENTERTAINMENT
+"Watch esports tournament finals",ENTERTAINMENT
+"Watch animated movie on Disney Plus",ENTERTAINMENT
+"Play casual billiards with friends",ENTERTAINMENT
+"Browse Netflix watchlist",ENTERTAINMENT
+"Watch YouTube travel vlogs",ENTERTAINMENT
+"Play Rocket League matches",ENTERTAINMENT
+"Watch mystery thriller episode",ENTERTAINMENT
+"Play Legend of Zelda dungeon",ENTERTAINMENT
+"Listen to music and chill",ENTERTAINMENT
+"Watch funny cat compilation",ENTERTAINMENT
+"Play trivia quiz game online",ENTERTAINMENT
+"Stream live concert video",ENTERTAINMENT
+"Write unit and integration tests for backend",PRODUCTIVE
+"Implement database migration script",PRODUCTIVE
+"Debug failing API endpoint response",PRODUCTIVE
+"Prepare technical presentation slides",PRODUCTIVE
+"Code frontend dashboard components",PRODUCTIVE
+"Review architecture proposal document",PRODUCTIVE
+"Study machine learning lecture notes",PRODUCTIVE
+"Practice Python algorithms and data structures",PRODUCTIVE
+"Write quarterly business review report",PRODUCTIVE
+"Refactor authentication middleware",PRODUCTIVE
+"Deploy staging release to cloud server",PRODUCTIVE
+"Analyze experiment telemetry metrics",PRODUCTIVE
+"Draft engineering RFC specification",PRODUCTIVE
+"Build automated test suite in Vitest",PRODUCTIVE
+"Optimize PostgreSQL query indexes",PRODUCTIVE
+"Complete online course coding assignment",PRODUCTIVE
+"Write documentation for FastAPI service",PRODUCTIVE
+"Design system component library updates",PRODUCTIVE
+"Update project roadmap and sprint goals",PRODUCTIVE
+"Solve coding interview practice challenges",PRODUCTIVE
+"Audit dependencies and fix vulnerabilities",PRODUCTIVE
+"Prepare pitch deck for stakeholders",PRODUCTIVE
+"Read research paper on transformers",PRODUCTIVE
+"Implement webhook retry queue logic",PRODUCTIVE
+"Create SQL reporting views for analytics",PRODUCTIVE
+"Write project status summary email",PRODUCTIVE
+"Configure Docker build and healthcheck",PRODUCTIVE
+"Outline book chapter on software design",PRODUCTIVE
+"Morning meditation and deep breathing",RESTORATIVE
+"Afternoon stretch break and walk",RESTORATIVE
+"Take a 20 minute power nap",RESTORATIVE
+"Evening yoga flow for relaxation",RESTORATIVE
+"Go outside for a quiet walk",RESTORATIVE
+"Drink water and rest eyes",RESTORATIVE
+"Guided mindfulness session before bed",RESTORATIVE
+"Foam roll tight back muscles",RESTORATIVE
+"Journal reflections and gratitude notes",RESTORATIVE
+"Listen to calm nature sounds",RESTORATIVE
+"Step away from screen for tea break",RESTORATIVE
+"Slow breathing to reduce stress",RESTORATIVE
+"Gentle neck and shoulder mobility stretches",RESTORATIVE
+"Relax in warm shower after work",RESTORATIVE
+"Read novel peacefully on porch",RESTORATIVE
+"Short afternoon nap to recharge",RESTORATIVE
+"Walk outside in fresh morning air",RESTORATIVE
+"Mindful stretching and posture reset",RESTORATIVE
+"Spend 15 minutes in quiet sunlight",RESTORATIVE
+"Decompress with herbal tea break",RESTORATIVE
+"Light recovery walk around neighborhood",RESTORATIVE
+"Close eyes and practice box breathing",RESTORATIVE
+"Unplug from devices before sleep",RESTORATIVE
+"Evening mindfulness and calm music",RESTORATIVE
+"Physical therapy mobility routine",RESTORATIVE
+"Take lunch break away from desk",RESTORATIVE
+"Quiet meditation timer for 10 minutes",RESTORATIVE
+"Rest and recover energy after workout",RESTORATIVE
+"Go grocery shopping at supermarket",ESSENTIAL
+"Pay monthly electricity and water bills",ESSENTIAL
+"Schedule annual dentist appointment",ESSENTIAL
+"Wash dishes and clean kitchen",ESSENTIAL
+"Do laundry and fold clean clothes",ESSENTIAL
+"Cook dinner and meal prep lunches",ESSENTIAL
+"Pick up medicine from pharmacy",ESSENTIAL
+"Renew health insurance policy",ESSENTIAL
+"File taxes and organize receipts",ESSENTIAL
+"Take car for maintenance oil change",ESSENTIAL
+"Vacuum bedroom and mop floors",ESSENTIAL
+"Buy household cleaning supplies",ESSENTIAL
+"Call bank about account statement",ESSENTIAL
+"Renew driver license at DMV",ESSENTIAL
+"Schedule doctor checkup visit",ESSENTIAL
+"Take out trash and recycling",ESSENTIAL
+"Pay apartment rent online",ESSENTIAL
+"Book flight and hotel reservations",ESSENTIAL
+"Pick up dry cleaning order",ESSENTIAL
+"Clean bathroom sink and mirror",ESSENTIAL
+"Drop off parcel at post office",ESSENTIAL
+"Buy pet food and litter",ESSENTIAL
+"Repair leaking kitchen pipe",ESSENTIAL
+"Sort bills and mail paperwork",ESSENTIAL
+"Refill gas tank at station",ESSENTIAL
+"Buy toothpaste and soap",ESSENTIAL
+"Submit insurance claim form",ESSENTIAL
+"Water plants and tidy living room",ESSENTIAL
+"Watch movie on Netflix tonight",ENTERTAINMENT
+"Play video games with friends",ENTERTAINMENT
+"Watch football match live stream",ENTERTAINMENT
+"Browse YouTube funny videos",ENTERTAINMENT
+"Listen to music playlist on Spotify",ENTERTAINMENT
+"Watch anime episode after dinner",ENTERTAINMENT
+"Play Valorant or Counter-Strike match",ENTERTAINMENT
+"Go to movie theater with friends",ENTERTAINMENT
+"Watch comedy show on TV",ENTERTAINMENT
+"Play chess games online for fun",ENTERTAINMENT
+"Scroll social media reels and memes",ENTERTAINMENT
+"Watch gaming stream on Twitch",ENTERTAINMENT
+"Binge watch sci-fi TV series",ENTERTAINMENT
+"Listen to comedy podcast show",ENTERTAINMENT
+"Play PlayStation RPG campaign",ENTERTAINMENT
+"Watch basketball highlights on YouTube",ENTERTAINMENT
+"Play board games on game night",ENTERTAINMENT
+"Watch cricket match on television",ENTERTAINMENT
+"Explore new indie game on Steam",ENTERTAINMENT
+"Watch stand-up comedy video",ENTERTAINMENT
+"Listen to rock album on headphones",ENTERTAINMENT
+"Play FIFA soccer game match",ENTERTAINMENT
+"Watch documentary film on streaming",ENTERTAINMENT
+"Read comic book series for fun",ENTERTAINMENT
+"Play Mario Kart with family",ENTERTAINMENT
+"Watch trailer reactions on YouTube",ENTERTAINMENT
+"Play Minecraft survival world",ENTERTAINMENT
+"Stream live music concert show",ENTERTAINMENT

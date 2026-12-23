@@ -1,0 +1,103 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 220 15% 5%;
+    --foreground: 210 20% 96%;
+    --card: 220 14% 8%;
+    --card-foreground: 210 20% 96%;
+    --popover: 220 14% 9%;
+    --popover-foreground: 210 20% 96%;
+    --primary: 142 71% 45%;
+    --primary-foreground: 144 80% 7%;
+    --secondary: 263 70% 62%;
+    --secondary-foreground: 210 20% 98%;
+    --muted: 220 13% 14%;
+    --muted-foreground: 215 14% 60%;
+    --accent: 220 13% 15%;
+    --accent-foreground: 210 20% 96%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 210 20% 98%;
+    --border: 220 13% 16%;
+    --input: 220 13% 16%;
+    --ring: 142 71% 45%;
+    --radius: 0.75rem;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased selection:bg-primary/25 selection:text-foreground;
+    background-image:
+      radial-gradient(ellipse 80% 50% at 50% -20%, rgba(34, 197, 94, 0.08), transparent),
+      radial-gradient(ellipse 60% 40% at 85% 0%, rgba(168, 85, 247, 0.06), transparent);
+  }
+}
+
+/* Subtle custom scrollbars for dark SaaS feel */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+@keyframes solitaire-to-back {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+    z-index: 60;
+  }
+  28% {
+    transform: translate3d(56px, -22px, 0) rotate(4.5deg) scale(1.015);
+    z-index: 60;
+  }
+  48% {
+    transform: translate3d(88px, -28px, 0) rotate(6.5deg) scale(1.005);
+    z-index: 60;
+  }
+  50% {
+    transform: translate3d(88px, -28px, 0) rotate(6.5deg) scale(1);
+    z-index: 1;
+  }
+  78% {
+    transform: translate3d(38px, -18px, 0) rotate(4deg) scale(0.985);
+    z-index: 1;
+  }
+  100% {
+    transform: translate3d(var(--deck-tx, 0px), var(--deck-ty, -16px), 0)
+      rotate(var(--deck-rot, 6deg)) scale(var(--deck-scale, 0.96));
+    z-index: 1;
+  }
+}
+
+.deck-card-transition {
+  transition: transform 500ms cubic-bezier(0.32, 0.08, 0.24, 1);
+}
+
+.animate-solitaire-to-back {
+  animation: solitaire-to-back 500ms cubic-bezier(0.32, 0.08, 0.24, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .deck-card-transition {
+    transition-duration: 1ms;
+  }
+  .animate-solitaire-to-back {
+    animation-duration: 1ms;
+  }
+}

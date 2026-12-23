@@ -1,0 +1,119 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ActivityType {
+  PRODUCTIVE
+  RESTORATIVE
+  ENTERTAINMENT
+  ESSENTIAL
+}
+
+enum QueueStatus {
+  QUEUED
+  PAUSED
+  COMPLETED
+}
+
+enum TimerStatus {
+  IDLE
+  RUNNING
+  PAUSED
+}
+
+enum RecurrenceRule {
+  NONE
+  DAILY
+  WEEKLY
+}
+
+model Activity {
+  id                    String         @id @default(cuid())
+  title                 String
+  category              String         @default("General")
+  type                  ActivityType   @default(PRODUCTIVE)
+  priority              Int            @default(2)
+  estimateMin           Int            @default(25)
+  deadline              DateTime?
+  status                QueueStatus    @default(QUEUED)
+  position              Int
+  totalMs               Int            @default(0)
+  rotateCount           Int            @default(0)
+  recurrence            RecurrenceRule @default(NONE)
+  recurrenceDays        Int[]          @default([])
+  habitStreak           Int            @default(0)
+  habitLastCompletedDay String?
+  habitNextDueDay       String?
+  isBreak               Boolean        @default(false)
+  archivedAt            DateTime?
+  sessions              Session[]
+  subtasks              Subtask[]
+  timerStates           TimerState[]
+  createdAt             DateTime       @default(now())
+
+  @@index([status, position])
+  @@index([archivedAt, status, position])
+}
+
+model Session {
+  id         String    @id @default(cuid())
+  activityId String
+  activity   Activity  @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  startedAt  DateTime
+  endedAt    DateTime?
+  durationMs Int
+  note       String?
+
+  @@index([startedAt])
+  @@index([activityId])
+}
+
+model TimerState {
+  id              Int         @id @default(1)
+  activityId      String?
+  activity        Activity?   @relation(fields: [activityId], references: [id], onDelete: SetNull)
+  status          TimerStatus @default(IDLE)
+  durationMs      Int         @default(1500000)
+  startedAt       DateTime?
+  accumulated     Int         @default(0)
+  committedMs     Int         @default(0)
+  activeSessionId String?
+  version         Int         @default(1)
+}
+
+model Profile {
+  id        Int    @id @default(1)
+  xp        Int    @default(0)
+  dailyGoal Int    @default(60)
+  timezone  String @default("UTC")
+}
+
+model AchievementUnlock {
+  id          String   @id
+  unlockedAt  DateTime @default(now())
+  unlockedDay String
+}
+
+model Subtask {
+  id         String   @id @default(cuid())
+  activityId String
+  activity   Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  title      String
+  completed  Boolean  @default(false)
+  position   Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  @@index([activityId, position])
+}
+
+/// Counts recent sign-in attempts. Addresses are stored only as keyed hashes.
+model LoginAttempt {
+  key         String   @id
+  count       Int
+  windowStart DateTime @db.Timestamptz(3)
+}

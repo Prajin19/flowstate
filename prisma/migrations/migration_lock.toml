@@ -1,0 +1,2 @@
+# Used by Prisma to pick the right SQL dialect. Do not edit.
+provider = "postgresql"
