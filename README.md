@@ -7,6 +7,10 @@
 </p>
 
 <p align="center">
+  <strong>Live at <a href="https://flowstate-navy-six.vercel.app">flowstate-navy-six.vercel.app</a></strong> (private, login required)
+</p>
+
+<p align="center">
   <a href="#deal-yourself-in">Run it</a> ·
   <a href="#the-deck-feature-by-feature">Features</a> ·
   <a href="#how-to-play-a-day">User guide</a> ·
@@ -17,7 +21,7 @@
 
 A to-do list shows you everything at once and leaves you to choose. FLOWSTATE deals you **one card**. Work on it for a block of time, then finish it or slide it to the back of the deck. Every minute is logged, so by the end of the week you know where your time went.
 
-It is a full-stack web app for **one person**: one deck, one timer, one login. That's why there is no public demo. The recording and screenshots below are the real app with sample data.
+It is a full-stack web app for **one person**: one deck, one timer, one login. That's why the [live site](https://flowstate-navy-six.vercel.app) opens on a sign-in page and there is no public demo. The recording and screenshots below are the real app with sample data.
 
 <p align="center">
   <img src="docs/readme/demo.webp" width="100%" alt="Screen recording: cards rotate to the back of the deck, Smart Rotate picks the next one, and a focus session starts.">
