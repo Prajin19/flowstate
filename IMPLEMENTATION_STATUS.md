@@ -26,4 +26,4 @@
 ## Database & Container Setup
 - Dedicated Docker Compose PostgreSQL service in `docker-compose.yml` (`flowstate-postgres`, `postgres:16-alpine` mapped to `localhost:5433` to avoid colliding with port `5432`)
 - `.env` configured for `postgresql://postgres:postgres@localhost:5433/flowstate`
-- Schema managed with Prisma migrations (`npm run db:migrate`) and seeded via `npm run db:seed`
+- Schema managed with Prisma migrations (`npm run db:migrate`) and seeded via `npm run db:seed -- --email <account>`

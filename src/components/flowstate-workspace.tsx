@@ -10,6 +10,7 @@ import {
   MessageSquarePlus,
   Plus,
   Sparkles,
+  UserRound,
   X,
 } from "lucide-react";
 import { ActivityDialog } from "@/components/activity-dialog";
@@ -21,7 +22,9 @@ import { GoalDialog } from "@/components/goal-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { apiRequest } from "@/lib/api-client";
+import { useActiveUser } from "@/hooks/use-active-user";
+import { userScopedKey } from "@/lib/active-user";
+import { authRequest } from "@/lib/auth-request";
 import { subscribeWorkspaceSync } from "@/lib/cross-window-sync";
 import { formatDurationCompact } from "@/lib/format";
 import { isHabitDueForRequeue } from "@/lib/habits";
@@ -30,16 +33,17 @@ import { useFlowstateStore } from "@/stores/flowstate-store";
 import type { ActivityDTO, WorkspaceStateDTO } from "@/types/flowstate";
 
 interface FlowstateWorkspaceProps {
+  userId: string;
   initialState: WorkspaceStateDTO | null;
   dbError?: string | null;
-  canLogOut?: boolean;
 }
 
 export function FlowstateWorkspace({
+  userId,
   initialState,
   dbError,
-  canLogOut = false,
 }: FlowstateWorkspaceProps) {
+  useActiveUser(userId);
   const workspace = useFlowstateStore((s) => s.workspace) ?? initialState;
   const hydrate = useFlowstateStore((s) => s.hydrate);
   const applyRemoteState = useFlowstateStore((s) => s.applyRemoteState);
@@ -83,7 +87,7 @@ export function FlowstateWorkspace({
   useEffect(() => {
     if (profileTimezone !== "UTC") return;
     if (typeof window === "undefined") return;
-    if (window.localStorage.getItem("flowstate_tz_manual") === "1") return;
+    if (window.localStorage.getItem(userScopedKey("flowstate_tz_manual")) === "1") return;
     const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
     if (browserTz && browserTz !== "UTC") {
       void updateProfile({ timezone: browserTz });
@@ -132,7 +136,7 @@ export function FlowstateWorkspace({
 
   const logOut = useCallback(async () => {
     try {
-      await apiRequest("/api/auth/logout", { method: "POST" });
+      await authRequest("/sign-out");
       window.location.replace("/login");
     } catch {
       setError("Could not log out. Check your connection and try again.");
@@ -231,7 +235,7 @@ export function FlowstateWorkspace({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-sm font-semibold tracking-tight">FLOWSTATE</span>
+                <span className="sr-only text-sm font-semibold tracking-tight sm:not-sr-only">FLOWSTATE</span>
                 <Badge variant="outline" className="hidden text-[10px] sm:inline-flex">
                   MVP
                 </Badge>
@@ -244,14 +248,15 @@ export function FlowstateWorkspace({
 
           {workspace && (
             <div className="flex items-center gap-2 sm:gap-3">
-              <div className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-xs sm:inline-flex">
+              <div className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-xs md:inline-flex">
                 <Flame className="h-3.5 w-3.5 text-amber-400" />
                 <span className="font-mono">{workspace.profile.streakDays}d</span>
               </div>
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-secondary/30 bg-secondary/10 px-3 py-1 text-xs text-purple-200">
+              <div className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-secondary/30 bg-secondary/10 px-3 py-1 text-xs text-purple-200">
                 <Sparkles className="h-3.5 w-3.5 text-purple-300" />
                 <span className="font-mono">
-                  Lv.{workspace.profile.level} · {workspace.profile.xp} XP
+                  Lv.{workspace.profile.level}
+                  <span className="hidden sm:inline"> · {workspace.profile.xp} XP</span>
                 </span>
               </div>
               <Link
@@ -260,27 +265,35 @@ export function FlowstateWorkspace({
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-3 text-xs font-medium text-foreground transition-colors hover:border-white/20 hover:bg-white/[0.06]"
               >
                 <BarChart3 className="h-3.5 w-3.5 text-primary" />
-                <span className="hidden sm:inline">Weekly Review</span>
+                <span className="sr-only md:not-sr-only">Weekly Review</span>
               </Link>
               <Button type="button" size="sm" onClick={openAddDialog}>
                 <Plus className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">New Activity</span>
+                <span className="sr-only md:not-sr-only">New Activity</span>
               </Button>
-              {canLogOut && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8"
-                  onClick={() => void logOut()}
-                  aria-label="Log out"
-                  title="Log out"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                </Button>
-              )}
             </div>
           )}
+          <div className="ml-1 flex items-center gap-1 sm:ml-2">
+            <Link
+              href="/account"
+              aria-label="Your account"
+              title="Your account"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-foreground transition-colors hover:bg-white/[0.06]"
+            >
+              <UserRound className="h-3.5 w-3.5" />
+            </Link>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8"
+              onClick={() => void logOut()}
+              aria-label="Log out"
+              title="Log out"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </Button>
+          </div>
         </div>
       </header>
 

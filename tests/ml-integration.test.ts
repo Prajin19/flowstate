@@ -53,6 +53,7 @@ describe("ml-classifier-service", () => {
   });
 
   it("submits user feedback corrections and handles offline service safely", async () => {
+    vi.stubEnv("ML_FEEDBACK_ENABLED", "true");
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => ({

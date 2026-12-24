@@ -351,6 +351,7 @@ interface CategoryEstimateAggRow {
  * accumulates across all occurrences while estimateMin applies to one occurrence).
  */
 export async function fetchLearnedCategoryEstimates(
+  userId: string,
   db: Prisma.TransactionClient | PrismaClient = prisma
 ): Promise<CategoryEstimateDTO[]> {
   const rows = await db.$queryRaw<CategoryEstimateAggRow[]>`
@@ -360,7 +361,8 @@ export async function fetchLearnedCategoryEstimates(
       COALESCE(SUM("estimateMin"), 0)::bigint AS "sumEstimateMin",
       COALESCE(SUM("totalMs"), 0)::bigint AS "sumTotalMs"
     FROM "Activity"
-    WHERE "totalMs" >= 60000
+    WHERE "userId" = ${userId}
+      AND "totalMs" >= 60000
       AND "estimateMin" > 0
       AND "recurrence" = 'NONE'
       AND (
@@ -382,7 +384,7 @@ export async function fetchLearnedCategoryEstimates(
   );
 }
 
-export async function getWorkspaceState(): Promise<WorkspaceStateDTO> {
+export async function getWorkspaceState(userId: string): Promise<WorkspaceStateDTO> {
   const now = new Date();
 
   const {
@@ -403,14 +405,14 @@ export async function getWorkspaceState(): Promise<WorkspaceStateDTO> {
     async (tx) => {
       const [activities, existingTimer, existingProfile] = await Promise.all([
         tx.activity.findMany({
-          where: { archivedAt: null },
+          where: { userId, archivedAt: null },
           orderBy: [{ position: "asc" }, { createdAt: "asc" }],
           include: {
             subtasks: { orderBy: [{ position: "asc" }, { createdAt: "asc" }] },
           },
         }),
-        tx.timerState.findUnique({ where: { id: 1 } }),
-        tx.profile.findUnique({ where: { id: 1 } }),
+        tx.timerState.findUnique({ where: { userId } }),
+        tx.profile.findUnique({ where: { userId } }),
       ]);
 
       const snapshotProfile = existingProfile ?? DEFAULT_PROFILE_SNAPSHOT;
@@ -433,6 +435,7 @@ export async function getWorkspaceState(): Promise<WorkspaceStateDTO> {
         savedUnlocks,
       ] = await Promise.all([
         tx.session.aggregate({
+          where: { userId },
           _sum: { durationMs: true },
           _count: { _all: true },
         }),
@@ -443,6 +446,7 @@ export async function getWorkspaceState(): Promise<WorkspaceStateDTO> {
           COUNT(*)::bigint AS "sessionCount"
         FROM "Session" s
         WHERE s."startedAt" >= ${dayWindowCutoff}
+          AND s."userId" = ${userId}
         GROUP BY 1
       `,
         tx.$queryRaw<TypeAggRow[]>`
@@ -451,6 +455,7 @@ export async function getWorkspaceState(): Promise<WorkspaceStateDTO> {
           COALESCE(SUM(s."durationMs"), 0)::bigint AS "totalMs"
         FROM "Session" s
         INNER JOIN "Activity" a ON a."id" = s."activityId"
+        WHERE s."userId" = ${userId}
         GROUP BY a."type"
       `,
         tx.$queryRaw<TypeAggRow[]>`
@@ -460,6 +465,7 @@ export async function getWorkspaceState(): Promise<WorkspaceStateDTO> {
         FROM "Session" s
         INNER JOIN "Activity" a ON a."id" = s."activityId"
         WHERE s."startedAt" >= ${todayWindowCutoff}
+          AND s."userId" = ${userId}
           AND to_char(s."startedAt" AT TIME ZONE 'UTC' AT TIME ZONE ${timeZone}, 'YYYY-MM-DD') = ${todayStr}
         GROUP BY a."type"
       `,
@@ -469,13 +475,15 @@ export async function getWorkspaceState(): Promise<WorkspaceStateDTO> {
           COALESCE(SUM(s."durationMs"), 0)::bigint AS "totalMs"
         FROM "Session" s
         INNER JOIN "Activity" a ON a."id" = s."activityId"
+        WHERE s."userId" = ${userId}
         GROUP BY a."category"
         HAVING SUM(s."durationMs") > 0
         ORDER BY "totalMs" DESC
         LIMIT 6
       `,
-        fetchLearnedCategoryEstimates(tx),
+        fetchLearnedCategoryEstimates(userId, tx),
         tx.session.findMany({
+          where: { userId },
           take: RECENT_SESSIONS_LIMIT,
           orderBy: { startedAt: "desc" },
           select: {
@@ -489,7 +497,7 @@ export async function getWorkspaceState(): Promise<WorkspaceStateDTO> {
             },
           },
         }),
-        tx.achievementUnlock.findMany(),
+        tx.achievementUnlock.findMany({ where: { userId } }),
       ]);
 
       return {
@@ -617,52 +625,52 @@ export function buildProfileUpdateData(input: {
   return updateData;
 }
 
-export async function updateProfileSettings(input: {
+export async function updateProfileSettings(userId: string, input: {
   dailyGoal?: number;
   timezone?: string;
 }): Promise<ProfileDTO> {
   const updateData = buildProfileUpdateData(input);
 
   await prisma.$transaction(async (tx) => {
-    await lockTimerSingletons(tx);
+    await lockTimerSingletons(tx, userId);
     await tx.profile.upsert({
-      where: { id: 1 },
+      where: { userId },
       update: updateData,
       create: {
-        id: 1,
+        userId,
         xp: 0,
         dailyGoal: updateData.dailyGoal ?? 60,
         timezone: updateData.timezone ?? "UTC",
       },
     });
-    await syncAchievementUnlocksInTx(tx);
-    await bumpWorkspaceVersion(tx);
+    await syncAchievementUnlocksInTx(tx, userId);
+    await bumpWorkspaceVersion(tx, userId);
   });
 
-  const state = await getWorkspaceState();
+  const state = await getWorkspaceState(userId);
   return state.profile;
 }
 
-export async function updateDailyGoal(dailyGoalMin: number): Promise<ProfileDTO> {
-  return updateProfileSettings({ dailyGoal: dailyGoalMin });
+export async function updateDailyGoal(userId: string, dailyGoalMin: number): Promise<ProfileDTO> {
+  return updateProfileSettings(userId, { dailyGoal: dailyGoalMin });
 }
 
-export async function getPlayerSnapshot(): Promise<{
+export async function getPlayerSnapshot(userId: string): Promise<{
   currentActivity: WorkspaceStateDTO["currentActivity"];
   nextActivity: WorkspaceStateDTO["nextActivity"];
   timer: WorkspaceStateDTO["timer"];
 }> {
   const [queued, existingTimer, existingProfile] = await Promise.all([
     prisma.activity.findMany({
-      where: { status: "QUEUED", archivedAt: null },
+      where: { userId, status: "QUEUED", archivedAt: null },
       orderBy: [{ position: "asc" }, { createdAt: "asc" }],
       take: 2,
       include: {
         subtasks: { orderBy: [{ position: "asc" }, { createdAt: "asc" }] },
       },
     }),
-    prisma.timerState.findUnique({ where: { id: 1 } }),
-    prisma.profile.findUnique({ where: { id: 1 } }),
+    prisma.timerState.findUnique({ where: { userId } }),
+    prisma.profile.findUnique({ where: { userId } }),
   ]);
 
   const todayStr = isoDateInTimeZone(

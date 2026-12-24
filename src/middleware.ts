@@ -1,18 +1,14 @@
+import { getSessionCookie } from "better-auth/cookies";
 import { NextResponse, type NextRequest } from "next/server";
-import {
-  SESSION_COOKIE,
-  getAuthConfig,
-  isLoginOptional,
-  safeNextPath,
-  verifySessionToken,
-} from "@/lib/auth";
-import { isLoopbackHost, isTrustedRequest } from "@/lib/request-origin";
+import { AUTH_COOKIE_PREFIX } from "@/lib/auth-config";
+import { isTrustedRequest } from "@/lib/request-origin";
+import { safeNextPath } from "@/lib/safe-path";
 
 /** Everything not listed here needs a login, so new pages and routes are locked by default. */
 const PUBLIC_PATHS = new Set([
   "/login",
-  "/api/auth/login",
-  "/api/auth/logout",
+  "/signup",
+  "/privacy",
   "/api/health",
   "/manifest.webmanifest",
   "/sw.js",
@@ -21,7 +17,11 @@ const PUBLIC_PATHS = new Set([
   "/icon-512.png",
 ]);
 
-export async function middleware(req: NextRequest) {
+/**
+ * A quick first check: it only looks for a session cookie. `requireUser` and `requirePageUser`
+ * check the session itself, so passing this doesn't give access to anything.
+ */
+export function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
 
   if (!isTrustedRequest(req.method, req.headers)) {
@@ -31,26 +31,8 @@ export async function middleware(req: NextRequest) {
     );
   }
 
-  if (isLoginOptional()) {
-    return isLoopbackHost(req.headers.get("host"))
-      ? NextResponse.next()
-      : NextResponse.json(
-          { error: "Set up a login before opening FLOWSTATE from another device." },
-          { status: 403 }
-        );
-  }
-
-  const config = getAuthConfig();
-  const signedIn =
-    config !== null &&
-    (await verifySessionToken(req.cookies.get(SESSION_COOKIE)?.value, config));
-
-  if (signedIn && pathname === "/login") {
-    return NextResponse.redirect(
-      new URL(safeNextPath(req.nextUrl.searchParams.get("next")), req.url)
-    );
-  }
-  if (signedIn || PUBLIC_PATHS.has(pathname)) return NextResponse.next();
+  if (PUBLIC_PATHS.has(pathname) || pathname.startsWith("/api/auth/")) return NextResponse.next();
+  if (getSessionCookie(req, { cookiePrefix: AUTH_COOKIE_PREFIX })) return NextResponse.next();
 
   if (pathname.startsWith("/api/")) {
     return NextResponse.json({ error: "Please sign in again." }, { status: 401 });

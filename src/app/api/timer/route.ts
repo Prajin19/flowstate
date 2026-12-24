@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { apiErrorResponse, parseJsonBody } from "@/lib/api-error";
+import { requireUser, requireWriter } from "@/lib/current-user";
 import { timerActionSchema } from "@/lib/schemas";
 import { getWorkspaceState } from "@/services/analytics-service";
 import {
@@ -15,7 +16,8 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const timer = await getTimerSnapshot();
+    const user = await requireUser();
+    const timer = await getTimerSnapshot(user.id);
     return NextResponse.json({ timer });
   } catch (err) {
     return apiErrorResponse(err);
@@ -24,6 +26,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    const user = await requireWriter();
     const body = await parseJsonBody(req, timerActionSchema);
 
     let sessionId: string | null = null;
@@ -34,19 +37,19 @@ export async function POST(req: Request) {
 
     switch (body.action) {
       case "start":
-        await startTimer(body.activityId, body.durationMs);
+        await startTimer(user.id, body.activityId, body.durationMs);
         break;
       case "pause":
-        await pauseTimer();
+        await pauseTimer(user.id);
         break;
       case "reset":
-        await resetTimer();
+        await resetTimer(user.id);
         break;
       case "setDuration":
-        await setTimerDuration(body.durationMs);
+        await setTimerDuration(user.id, body.durationMs);
         break;
       case "completeSession": {
-        const res = await completeTimerSession();
+        const res = await completeTimerSession(user.id);
         sessionId = res.sessionId;
         committedMs = res.committedMs;
         blockDurationMs = res.blockDurationMs;
@@ -56,7 +59,7 @@ export async function POST(req: Request) {
       }
     }
 
-    const state = await getWorkspaceState();
+    const state = await getWorkspaceState(user.id);
     return NextResponse.json({
       sessionId,
       committedMs,

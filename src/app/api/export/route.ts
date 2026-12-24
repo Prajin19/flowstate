@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { apiErrorResponse } from "@/lib/api-error";
+import { requireExporter } from "@/lib/current-user";
 import { ValidationError } from "@/lib/errors";
 import { buildSessionsCsv, buildWorkspaceExportPayload } from "@/lib/export";
 import { prisma } from "@/lib/prisma";
@@ -10,6 +11,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
   try {
+    const user = await requireExporter();
     const url = new URL(req.url);
     const format = (url.searchParams.get("format") ?? "json").toLowerCase();
     if (format !== "json" && format !== "csv") {
@@ -17,11 +19,13 @@ export async function GET(req: Request) {
     }
 
     const [profile, activities, sessions] = await Promise.all([
-      prisma.profile.findUnique({ where: { id: 1 } }),
+      prisma.profile.findUnique({ where: { userId: user.id } }),
       prisma.activity.findMany({
+        where: { userId: user.id },
         orderBy: [{ status: "asc" }, { position: "asc" }, { createdAt: "asc" }],
       }),
       prisma.session.findMany({
+        where: { userId: user.id },
         orderBy: { startedAt: "desc" },
         include: {
           activity: {

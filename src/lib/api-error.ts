@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { ZodError, type z } from "zod";
-import { AppError, ValidationError } from "@/lib/errors";
+import { AppError, LimitError, ValidationError } from "@/lib/errors";
 
 const GENERIC_ERROR = "Something went wrong on the server. Please try again.";
 
@@ -13,7 +13,14 @@ export function publicErrorMessage(err: unknown): string {
 
 export function apiErrorResponse(err: unknown) {
   if (err instanceof AppError) {
-    return NextResponse.json({ error: err.message }, { status: err.status });
+    return NextResponse.json(
+      { error: err.message },
+      {
+        status: err.status,
+        headers:
+          err instanceof LimitError ? { "Retry-After": String(err.retryAfterSeconds) } : undefined,
+      }
+    );
   }
 
   if (err instanceof ZodError) {

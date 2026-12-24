@@ -13,6 +13,8 @@ import {
   resolveValidTimeZone,
 } from "../src/services/analytics-service";
 
+const USER = "user_1";
+
 // In-memory store to verify transactional queue + timer orchestration without requiring a live DB
 type MemActivity = {
   id: string;
@@ -653,46 +655,46 @@ describe("transactional queue and timer services", () => {
   });
 
   it("creates activities, binds timer, rotates, commits sessions, and completes with XP", async () => {
-    const a1 = await createActivity({ title: "Task One", estimateMin: 20, priority: 3 });
-    const a2 = await createActivity({ title: "Task Two", estimateMin: 15, priority: 1 });
+    const a1 = await createActivity(USER, { title: "Task One", estimateMin: 20, priority: 3 });
+    const a2 = await createActivity(USER, { title: "Task Two", estimateMin: 15, priority: 1 });
 
     expect(mem.timer.activityId).toBe(a1.id);
     expect(mem.timer.durationMs).toBe(20 * 60000);
 
-    await startTimer(a1.id);
+    await startTimer(USER, a1.id);
     expect(mem.timer.status).toBe("RUNNING");
 
     // Simulate 2 minutes elapsed
     mem.timer.startedAt = new Date(Date.now() - 2 * 60000);
-    const completed = await completeTimerSession();
+    const completed = await completeTimerSession(USER);
     expect(completed.committedMs).toBeGreaterThanOrEqual(119000);
     expect(completed.xpEarned).toBeGreaterThanOrEqual(4);
     expect(mem.sessions).toHaveLength(1);
 
-    const rotated = await rotateQueue();
+    const rotated = await rotateQueue(USER);
     expect(rotated.filter((a) => a.status === "QUEUED").map((a) => a.id)).toEqual([
       a2.id,
       a1.id,
     ]);
     expect(mem.timer.activityId).toBe(a2.id);
 
-    const afterComplete = await completeCurrentActivity();
+    const afterComplete = await completeCurrentActivity(USER);
     expect(afterComplete.find((a) => a.id === a2.id)?.status).toBe("COMPLETED");
     expect(mem.timer.activityId).toBe(a1.id);
 
-    await deleteActivity(a1.id);
+    await deleteActivity(USER, a1.id);
     expect(mem.timer.activityId).toBeNull();
   });
 
   it("commits only once when two concurrent completeTimerSession calls race", async () => {
-    const a1 = await createActivity({ title: "Concurrent Focus", estimateMin: 25, priority: 2 });
-    await startTimer(a1.id);
+    const a1 = await createActivity(USER, { title: "Concurrent Focus", estimateMin: 25, priority: 2 });
+    await startTimer(USER, a1.id);
     mem.timer.startedAt = new Date(Date.now() - 25 * 60000);
 
     // Simulate two tabs (main page + /player) completing simultaneously before either resets
     const [first, second] = await Promise.all([
-      completeTimerSession(),
-      completeTimerSession(),
+      completeTimerSession(USER),
+      completeTimerSession(USER),
     ]);
 
     const committedTotals = [first.committedMs, second.committedMs];
@@ -714,13 +716,13 @@ describe("transactional queue and timer services", () => {
   });
 
   it("saves real start time and caps late completion at startedAt + duration", async () => {
-    const a1 = await createActivity({ title: "Overnight Tab", estimateMin: 25, priority: 2 });
+    const a1 = await createActivity(USER, { title: "Overnight Tab", estimateMin: 25, priority: 2 });
     const realStart = new Date("2026-12-16T22:00:00.000Z").getTime();
-    await startTimer(a1.id, 25 * 60000, realStart);
+    await startTimer(USER, a1.id, 25 * 60000, realStart);
 
     // Tab reopened the next morning at 09:00 UTC
     const nextMorning = new Date("2026-12-17T09:00:00.000Z").getTime();
-    const res = await completeTimerSession(nextMorning);
+    const res = await completeTimerSession(USER, nextMorning);
 
     expect(res.committedMs).toBe(25 * 60000);
     expect(mem.sessions).toHaveLength(1);
@@ -730,7 +732,7 @@ describe("transactional queue and timer services", () => {
   });
 
   it("consolidates multiple pauses within one block into a single session with full block duration and note target", async () => {
-    const a1 = await createActivity({ title: "Paused Block", estimateMin: 25, priority: 2 });
+    const a1 = await createActivity(USER, { title: "Paused Block", estimateMin: 25, priority: 2 });
     const t1Start = new Date("2026-12-16T10:00:00.000Z").getTime();
     const t1Pause = new Date("2026-12-16T10:05:00.000Z").getTime(); // 5m
     const t2Resume = new Date("2026-12-16T10:15:00.000Z").getTime();
@@ -740,25 +742,25 @@ describe("transactional queue and timer services", () => {
     const t4Resume = new Date("2026-12-16T11:20:00.000Z").getTime(); // 15m gap
     const t4LateFinish = new Date("2026-12-16T18:00:00.000Z").getTime(); // +10m (25m)
 
-    await startTimer(a1.id, 25 * 60000, t1Start);
-    await pauseTimer(t1Pause);
+    await startTimer(USER, a1.id, 25 * 60000, t1Start);
+    await pauseTimer(USER, t1Pause);
 
     expect(mem.sessions).toHaveLength(1);
     expect(mem.timer.status).toBe("PAUSED");
     expect(mem.timer.activeSessionId).toBe(mem.sessions[0].id);
     expect(mem.sessions[0].durationMs).toBe(5 * 60000);
 
-    await startTimer(a1.id, undefined, t2Resume);
-    await pauseTimer(t2Pause);
-    await startTimer(a1.id, undefined, t3Resume);
-    await pauseTimer(t3Pause);
+    await startTimer(USER, a1.id, undefined, t2Resume);
+    await pauseTimer(USER, t2Pause);
+    await startTimer(USER, a1.id, undefined, t3Resume);
+    await pauseTimer(USER, t3Pause);
 
     // Still just ONE Session row for the entire paused block
     expect(mem.sessions).toHaveLength(1);
     expect(mem.sessions[0].durationMs).toBe(15 * 60000);
 
-    await startTimer(a1.id, undefined, t4Resume);
-    const res = await completeTimerSession(t4LateFinish);
+    await startTimer(USER, a1.id, undefined, t4Resume);
+    const res = await completeTimerSession(USER, t4LateFinish);
 
     expect(res.completed).toBe(true);
     expect(res.committedMs).toBe(10 * 60000);
@@ -771,36 +773,36 @@ describe("transactional queue and timer services", () => {
     expect(mem.timer.activeSessionId).toBeNull();
 
     // Attaching a note applies to the whole 25-minute block
-    await updateSessionNote(res.sessionId!, "Completed after three pauses");
+    await updateSessionNote(USER, res.sessionId!, "Completed after three pauses");
     expect(mem.sessions[0].note).toBe("Completed after three pauses");
 
     expect(mem.activities.find((a) => a.id === a1.id)?.totalMs).toBe(25 * 60000);
     expect(mem.profile.xp).toBe(50);
 
     // Starting a new block creates a second distinct Session
-    await startTimer(a1.id, 15 * 60000, new Date("2026-12-16T13:00:00.000Z").getTime());
-    await completeTimerSession(new Date("2026-12-16T13:15:00.000Z").getTime());
+    await startTimer(USER, a1.id, 15 * 60000, new Date("2026-12-16T13:00:00.000Z").getTime());
+    await completeTimerSession(USER, new Date("2026-12-16T13:15:00.000Z").getTime());
     expect(mem.sessions).toHaveLength(2);
   });
 
   it("starts a new session when resuming on a different local day or after a >60m pause gap", async () => {
     mem.profile.timezone = "Asia/Calcutta"; // UTC+5:30
-    const a1 = await createActivity({ title: "Cross-Day Task", estimateMin: 25, priority: 2 });
+    const a1 = await createActivity(USER, { title: "Cross-Day Task", estimateMin: 25, priority: 2 });
 
     // Pause at 23:50 IST on Dec 16 (= 18:20Z) after 10m work
     const eveningStart = new Date("2026-12-16T18:10:00.000Z").getTime();
     const eveningPause = new Date("2026-12-16T18:20:00.000Z").getTime();
-    await startTimer(a1.id, 25 * 60000, eveningStart);
-    await pauseTimer(eveningPause);
+    await startTimer(USER, a1.id, 25 * 60000, eveningStart);
+    await pauseTimer(USER, eveningPause);
     expect(mem.sessions).toHaveLength(1);
     expect(mem.timer.activeSessionId).toBe(mem.sessions[0].id);
 
     // Resume just 15 minutes later at 00:05 IST on Dec 17 (= 18:35Z) -> different local day!
     const afterMidnightStart = new Date("2026-12-16T18:35:00.000Z").getTime();
     const afterMidnightEnd = new Date("2026-12-16T18:50:00.000Z").getTime(); // 15m -> 25m total
-    await startTimer(a1.id, undefined, afterMidnightStart);
+    await startTimer(USER, a1.id, undefined, afterMidnightStart);
     expect(mem.timer.activeSessionId).toBeNull();
-    const morningRes = await completeTimerSession(afterMidnightEnd);
+    const morningRes = await completeTimerSession(USER, afterMidnightEnd);
 
     expect(mem.sessions).toHaveLength(2);
     expect(mem.sessions[0].durationMs).toBe(10 * 60000);
@@ -815,11 +817,11 @@ describe("transactional queue and timer services", () => {
     const laterResume = new Date("2026-12-17T06:20:00.000Z").getTime(); // 2h10m later
     const laterEnd = new Date("2026-12-17T06:35:00.000Z").getTime();
 
-    await startTimer(a1.id, 25 * 60000, dayStart);
-    await pauseTimer(dayPause);
-    await startTimer(a1.id, undefined, laterResume);
+    await startTimer(USER, a1.id, 25 * 60000, dayStart);
+    await pauseTimer(USER, dayPause);
+    await startTimer(USER, a1.id, undefined, laterResume);
     expect(mem.timer.activeSessionId).toBeNull();
-    await completeTimerSession(laterEnd);
+    await completeTimerSession(USER, laterEnd);
 
     expect(mem.sessions).toHaveLength(4);
     expect(mem.sessions[2].durationMs).toBe(10 * 60000);
@@ -827,52 +829,52 @@ describe("transactional queue and timer services", () => {
   });
 
   it("soft-archives activities while preserving sessions and XP, and supports undo restore", async () => {
-    const a1 = await createActivity({ title: "Preserve History", estimateMin: 25, priority: 2 });
+    const a1 = await createActivity(USER, { title: "Preserve History", estimateMin: 25, priority: 2 });
     const startMs = new Date("2026-12-16T10:00:00.000Z").getTime();
-    await startTimer(a1.id, 25 * 60000, startMs);
-    await completeTimerSession(startMs + 25 * 60000);
+    await startTimer(USER, a1.id, 25 * 60000, startMs);
+    await completeTimerSession(USER, startMs + 25 * 60000);
 
     expect(mem.sessions).toHaveLength(1);
     expect(mem.profile.xp).toBe(50);
 
-    await deleteActivity(a1.id);
+    await deleteActivity(USER, a1.id);
 
     // Hidden from active list & timer cleared, but Activity row + Session + XP remain intact
-    expect(await listActivities()).toHaveLength(0);
+    expect(await listActivities(USER)).toHaveLength(0);
     expect(mem.activities.find((a) => a.id === a1.id)?.archivedAt).not.toBeNull();
     expect(mem.sessions).toHaveLength(1);
     expect(mem.profile.xp).toBe(50);
     expect(mem.timer.activityId).toBeNull();
 
     // Undo restores the activity back into the active queue
-    const restored = await restoreActivity(a1.id);
+    const restored = await restoreActivity(USER, a1.id);
     expect(restored.id).toBe(a1.id);
-    expect(await listActivities()).toHaveLength(1);
+    expect(await listActivities(USER)).toHaveLength(1);
     expect(mem.timer.activityId).toBe(a1.id);
   });
 
   it("rejects non-existent, archived, paused, completed, or empty-queue targets in startTimer", async () => {
     // Empty queue
-    await expect(startTimer()).rejects.toThrow(/Cannot start timer/i);
+    await expect(startTimer(USER)).rejects.toThrow(/Cannot start timer/i);
 
-    const a1 = await createActivity({ title: "Queued Item", estimateMin: 25, priority: 2 });
-    const a2 = await createActivity({ title: "To Pause", estimateMin: 25, priority: 2 });
-    const a3 = await createActivity({ title: "To Archive", estimateMin: 25, priority: 2 });
+    const a1 = await createActivity(USER, { title: "Queued Item", estimateMin: 25, priority: 2 });
+    const a2 = await createActivity(USER, { title: "To Pause", estimateMin: 25, priority: 2 });
+    const a3 = await createActivity(USER, { title: "To Archive", estimateMin: 25, priority: 2 });
 
     // Non-existent ID
-    await expect(startTimer("missing_id")).rejects.toThrow(/not found/i);
+    await expect(startTimer(USER, "missing_id")).rejects.toThrow(/not found/i);
 
     // Paused activity
-    await pauseQueuedActivity(a2.id);
-    await expect(startTimer(a2.id)).rejects.toThrow(/Cannot start timer/i);
+    await pauseQueuedActivity(USER, a2.id);
+    await expect(startTimer(USER, a2.id)).rejects.toThrow(/Cannot start timer/i);
 
     // Archived activity
-    await deleteActivity(a3.id);
-    await expect(startTimer(a3.id)).rejects.toThrow(/not found/i);
+    await deleteActivity(USER, a3.id);
+    await expect(startTimer(USER, a3.id)).rejects.toThrow(/not found/i);
 
     // Completed activity
-    await completeCurrentActivity(); // completes a1
-    await expect(startTimer(a1.id)).rejects.toThrow(/Cannot start timer/i);
+    await completeCurrentActivity(USER); // completes a1
+    await expect(startTimer(USER, a1.id)).rejects.toThrow(/Cannot start timer/i);
   });
 
   it("enforces consistent 1–240 minute duration bounds across startTimer and setTimerDuration", async () => {
@@ -880,43 +882,43 @@ describe("transactional queue and timer services", () => {
     expect(clampTimerDurationMs(999 * 60_000)).toBe(MAX_TIMER_DURATION_MS);
     expect(() => clampTimerDurationMs(Number.NaN)).toThrow(/Invalid timer duration/i);
 
-    const a1 = await createActivity({ title: "Bounds 1", estimateMin: 25, priority: 2 });
-    const a2 = await createActivity({ title: "Bounds 2", estimateMin: 400, priority: 2 });
+    const a1 = await createActivity(USER, { title: "Bounds 1", estimateMin: 25, priority: 2 });
+    const a2 = await createActivity(USER, { title: "Bounds 2", estimateMin: 400, priority: 2 });
 
     // Below min clamped to 1 min on initial start
-    const sLow = await startTimer(a1.id, 5000);
+    const sLow = await startTimer(USER, a1.id, 5000);
     expect(sLow.durationMs).toBe(MIN_TIMER_DURATION_MS);
 
     // Switching activity clamps above max to 240 min (both explicit and large estimateMin)
-    const sHigh = await startTimer(a2.id, 500 * 60_000);
+    const sHigh = await startTimer(USER, a2.id, 500 * 60_000);
     expect(sHigh.durationMs).toBe(MAX_TIMER_DURATION_MS);
 
     // setTimerDuration uses identical bounds
-    const dLow = await setTimerDuration(10);
+    const dLow = await setTimerDuration(USER, 10);
     expect(dLow.durationMs).toBe(MIN_TIMER_DURATION_MS);
-    const dHigh = await setTimerDuration(500 * 60_000);
+    const dHigh = await setTimerDuration(USER, 500 * 60_000);
     expect(dHigh.durationMs).toBe(MAX_TIMER_DURATION_MS);
 
     // Starting without explicit duration when switching to a2 clamps a2's 400m estimateMin to 240m
-    await startTimer(a1.id);
-    const sDefault = await startTimer(a2.id);
+    await startTimer(USER, a1.id);
+    const sDefault = await startTimer(USER, a2.id);
     expect(sDefault.durationMs).toBe(MAX_TIMER_DURATION_MS);
   });
 
   it("smartRotateQueue and prioritizeQueue use deadline, priority, session recency, and type balance", async () => {
-    const a1 = await createActivity({
+    const a1 = await createActivity(USER, {
       title: "Deep Work A",
       type: "PRODUCTIVE",
       priority: 3,
       estimateMin: 25,
     });
-    const a2 = await createActivity({
+    const a2 = await createActivity(USER, {
       title: "Walk & Stretch",
       type: "RESTORATIVE",
       priority: 2,
       estimateMin: 15,
     });
-    const a3 = await createActivity({
+    const a3 = await createActivity(USER, {
       title: "Deep Work B",
       type: "PRODUCTIVE",
       priority: 2,
@@ -924,17 +926,17 @@ describe("transactional queue and timer services", () => {
     });
 
     // Prioritize balances energy when no session has happened yet (a1 Prod -> a2 Rest -> a3 Prod)
-    const balanced = await prioritizeQueue();
+    const balanced = await prioritizeQueue(USER);
     expect(balanced.map((a) => a.id)).toEqual([a1.id, a2.id, a3.id]);
 
     // Smart rotate from a1 (PRODUCTIVE) promotes a2 (RESTORATIVE) and binds timer
-    const smartRotated = await smartRotateQueue();
+    const smartRotated = await smartRotateQueue(USER);
     expect(smartRotated.map((a) => a.id)).toEqual([a2.id, a3.id, a1.id]);
     expect(mem.timer.activityId).toBe(a2.id);
   });
 
   it("tracks recurring habit streaks on completion and automatically re-queues when the next scheduled day arrives", async () => {
-    const gym = await createActivity({
+    const gym = await createActivity(USER, {
       title: "Gym",
       type: "RESTORATIVE",
       priority: 3,
@@ -945,7 +947,7 @@ describe("transactional queue and timer services", () => {
 
     // Complete Gym on Monday 2026-12-14
     const monMs = new Date("2026-12-14T10:00:00.000Z").getTime();
-    const afterMon = await completeCurrentActivity(monMs);
+    const afterMon = await completeCurrentActivity(USER, monMs);
     const gymAfterMon = afterMon.find((a) => a.id === gym.id);
     expect(gymAfterMon?.status).toBe("COMPLETED");
     expect(gymAfterMon?.habitStreak).toBe(1);
@@ -954,26 +956,28 @@ describe("transactional queue and timer services", () => {
 
     // Tuesday 2026-12-15: not due yet -> stays COMPLETED
     const tueSync = await syncRecurringActivities(
+      USER,
       new Date("2026-12-15T10:00:00.000Z").getTime()
     );
     expect(tueSync.find((a) => a.id === gym.id)?.status).toBe("COMPLETED");
 
     // Wednesday 2026-12-16: due -> automatically re-queued with streak preserved
     const wedMs = new Date("2026-12-16T08:00:00.000Z").getTime();
-    const wedSync = await syncRecurringActivities(wedMs);
+    const wedSync = await syncRecurringActivities(USER, wedMs);
     const gymWed = wedSync.find((a) => a.id === gym.id);
     expect(gymWed?.status).toBe("QUEUED");
     expect(gymWed?.habitStreak).toBe(1);
     expect(gymWed?.habitNextDueDay).toBeNull();
 
     // Completing on Wednesday increments streak to 2 and schedules Friday 2026-12-18
-    const afterWed = await completeCurrentActivity(wedMs);
+    const afterWed = await completeCurrentActivity(USER, wedMs);
     const gymAfterWed = afterWed.find((a) => a.id === gym.id);
     expect(gymAfterWed?.habitStreak).toBe(2);
     expect(gymAfterWed?.habitNextDueDay).toBe("2026-12-18");
 
     // Miss Friday (2026-12-18) and sync on Saturday (2026-12-19): re-queued cleanly with broken streak reset to 0
     const satSync = await syncRecurringActivities(
+      USER,
       new Date("2026-12-19T10:00:00.000Z").getTime()
     );
     const gymSat = satSync.find((a) => a.id === gym.id);
@@ -982,33 +986,33 @@ describe("transactional queue and timer services", () => {
   });
 
   it("returns sessionId on completion, saves session notes, and increments rotateCount on rotations", async () => {
-    const a1 = await createActivity({ title: "Auth Refactor", estimateMin: 25, priority: 3 });
-    const a2 = await createActivity({ title: "Code Review", estimateMin: 15, priority: 2 });
+    const a1 = await createActivity(USER, { title: "Auth Refactor", estimateMin: 25, priority: 3 });
+    const a2 = await createActivity(USER, { title: "Code Review", estimateMin: 15, priority: 2 });
 
     const startMs = new Date("2026-12-17T09:00:00.000Z").getTime();
-    await startTimer(a1.id, 25 * 60_000, startMs);
-    const completed = await completeTimerSession(startMs + 25 * 60_000);
+    await startTimer(USER, a1.id, 25 * 60_000, startMs);
+    const completed = await completeTimerSession(USER, startMs + 25 * 60_000);
     expect(completed.sessionId).toBeTruthy();
 
-    const saved = await updateSessionNote(completed.sessionId!, "  Finished JWT middleware  ");
+    const saved = await updateSessionNote(USER, completed.sessionId!, "  Finished JWT middleware  ");
     expect(saved.note).toBe("Finished JWT middleware");
 
-    const cleared = await updateSessionNote(completed.sessionId!, "   ");
+    const cleared = await updateSessionNote(USER, completed.sessionId!, "   ");
     expect(cleared.note).toBeNull();
 
-    await expect(updateSessionNote("missing_ses", "hello")).rejects.toThrow(/not found/i);
+    await expect(updateSessionNote(USER, "missing_ses", "hello")).rejects.toThrow(/not found/i);
 
     // Rotating away from a1 increments rotateCount
-    const afterRotate = await rotateQueue();
+    const afterRotate = await rotateQueue(USER);
     expect(afterRotate.find((a) => a.id === a1.id)?.rotateCount).toBe(1);
     expect(afterRotate.find((a) => a.id === a2.id)?.rotateCount).toBe(0);
   });
 
   it("persists achievement unlocks with unlock date when daily goal or session milestones are reached", async () => {
-    const a1 = await createActivity({ title: "Daily Goal Task", estimateMin: 60, priority: 2 });
+    const a1 = await createActivity(USER, { title: "Daily Goal Task", estimateMin: 60, priority: 2 });
     const dec16Start = new Date("2026-12-16T09:00:00.000Z").getTime();
-    await startTimer(a1.id, 60 * 60_000, dec16Start);
-    await completeTimerSession(dec16Start + 60 * 60_000);
+    await startTimer(USER, a1.id, 60 * 60_000, dec16Start);
+    await completeTimerSession(USER, dec16Start + 60 * 60_000);
 
     const unlockedIds = mem.achievementUnlocks.map((u) => u.id);
     expect(unlockedIds).toContain("first-session");
@@ -1020,7 +1024,7 @@ describe("transactional queue and timer services", () => {
   });
 
   it("creates, toggles, and deletes activity subtasks cleanly", async () => {
-    const task = await createActivity({
+    const task = await createActivity(USER, {
       title: "Launch Feature",
       subtasks: [{ title: "Schema migration" }, { title: "Unit tests", completed: true }],
     });
@@ -1028,19 +1032,19 @@ describe("transactional queue and timer services", () => {
     expect(task.subtasks[0]).toMatchObject({ title: "Schema migration", completed: false });
     expect(task.subtasks[1]).toMatchObject({ title: "Unit tests", completed: true });
 
-    const added = await addSubtask(task.id, "Production build");
+    const added = await addSubtask(USER, task.id, "Production build");
     expect(added.title).toBe("Production build");
     expect(added.position).toBe(2);
 
-    const toggled = await toggleSubtask(task.id, added.id, true);
+    const toggled = await toggleSubtask(USER, task.id, added.id, true);
     expect(toggled.completed).toBe(true);
 
-    await deleteSubtask(task.id, added.id);
+    await deleteSubtask(USER, task.id, added.id);
     expect(mem.subtasks.filter((s) => s.activityId === task.id)).toHaveLength(2);
 
     // Deleting an earlier item leaves position gaps; adding a new subtask must use max(position)+1, not count
-    await deleteSubtask(task.id, task.subtasks[0].id);
-    const afterGap = await addSubtask(task.id, "Post-gap follow-up");
+    await deleteSubtask(USER, task.id, task.subtasks[0].id);
+    const afterGap = await addSubtask(USER, task.id, "Post-gap follow-up");
     expect(afterGap.position).toBe(2);
     const positions = mem.subtasks
       .filter((s) => s.activityId === task.id)
@@ -1049,23 +1053,23 @@ describe("transactional queue and timer services", () => {
   });
 
   it("preserves existing subtask IDs on updateActivity and does not revert concurrent ticks when subtasks are omitted", async () => {
-    const task = await createActivity({
+    const task = await createActivity(USER, {
       title: "Concurrent Checklist",
       subtasks: [{ title: "Step 1" }, { title: "Step 2" }],
     });
     const [sub1, sub2] = task.subtasks;
 
     // Concurrent tick from player window sets sub1 completed = true
-    await toggleSubtask(task.id, sub1.id, true);
+    await toggleSubtask(USER, task.id, sub1.id, true);
 
     // Updating title/priority WITHOUT sending subtasks preserves sub1's completed tick and both IDs
-    const titleOnly = await updateActivity(task.id, { title: "Updated Title" });
+    const titleOnly = await updateActivity(USER, task.id, { title: "Updated Title" });
     expect(titleOnly.title).toBe("Updated Title");
     expect(titleOnly.subtasks.map((s) => s.id)).toEqual([sub1.id, sub2.id]);
     expect(titleOnly.subtasks[0].completed).toBe(true);
 
     // Editing checklist by ID updates existing IDs in place, deletes removed items, and creates new ones
-    const reconciled = await updateActivity(task.id, {
+    const reconciled = await updateActivity(USER, task.id, {
       subtasks: [
         { id: sub1.id, title: "Step 1 Edited", completed: true },
         { title: "Step 3 New", completed: false },
@@ -1078,13 +1082,13 @@ describe("transactional queue and timer services", () => {
     expect(reconciled.subtasks[1].title).toBe("Step 3 New");
 
     // sub1 remains toggleable by its original ID without "not found"
-    const reToggled = await toggleSubtask(task.id, sub1.id, false);
+    const reToggled = await toggleSubtask(USER, task.id, sub1.id, false);
     expect(reToggled.id).toBe(sub1.id);
     expect(reToggled.completed).toBe(false);
   });
 
   it("sends only changed subtasks via diffSubtasks so concurrent ticks on untouched items are never undone", async () => {
-    const task = await createActivity({
+    const task = await createActivity(USER, {
       title: "Delta Checklist",
       subtasks: [
         { title: "Step 1", completed: false },
@@ -1096,7 +1100,7 @@ describe("transactional queue and timer services", () => {
     const versionBefore = mem.timer.version;
 
     // Concurrent tick on sub1 from the mini-player while dialog is open with sub1.completed === false
-    await toggleSubtask(task.id, sub1.id, true);
+    await toggleSubtask(USER, task.id, sub1.id, true);
     expect(mem.timer.version).toBe(versionBefore + 1);
 
     // User in dialog edits only sub2 (deletes it) and adds "Step 3", leaving dialog's stale copy of sub1 untouched
@@ -1110,7 +1114,7 @@ describe("transactional queue and timer services", () => {
       deleteIds: [sub2.id],
     });
 
-    const afterDelta = await updateActivity(task.id, { subtaskChanges: delta! });
+    const afterDelta = await updateActivity(USER, task.id, { subtaskChanges: delta! });
     expect(afterDelta.subtasks.map((s) => s.title)).toEqual(["Step 1", "Step 3"]);
     // sub1's concurrent tick from the other window MUST stay true!
     expect(afterDelta.subtasks[0].completed).toBe(true);
@@ -1118,20 +1122,20 @@ describe("transactional queue and timer services", () => {
   });
 
   it("saves running timer focus time and switches timer when the front task changes, and preserves manual drag order when priority/deadline are unchanged", async () => {
-    const taskA = await createActivity({
+    const taskA = await createActivity(USER, {
       title: "Task A",
       estimateMin: 25,
       priority: 3,
       deadline: "2026-12-22T23:59:00.000Z",
     });
-    const taskB = await createActivity({ title: "Task B", estimateMin: 15, priority: 1 });
+    const taskB = await createActivity(USER, { title: "Task B", estimateMin: 15, priority: 1 });
 
     // Start timer on A, simulate 5 minutes worked
     const startA = Date.now() - 5 * 60_000;
-    await startTimer(taskA.id, 25 * 60_000, startA);
+    await startTimer(USER, taskA.id, 25 * 60_000, startA);
 
     // Drag B to index 0 -> saves A's 5m session immediately and switches timer cleanly to B!
-    const reordered = await reorderQueuedActivity(taskB.id, 0);
+    const reordered = await reorderQueuedActivity(USER, taskB.id, 0);
     expect(reordered.map((a) => a.id)).toEqual([taskB.id, taskA.id]);
     expect(mem.sessions.filter((s) => s.activityId === taskA.id)).toHaveLength(1);
     expect(mem.activities.find((a) => a.id === taskA.id)?.totalMs).toBeGreaterThanOrEqual(
@@ -1144,42 +1148,42 @@ describe("transactional queue and timer services", () => {
     // Start timer on B, then rename A while passing its unchanged stored priority & deadline:
     // manual drag order [B, A] and B's running timer must both remain untouched!
     const startB = Date.now() - 2 * 60_000;
-    await startTimer(taskB.id, 15 * 60_000, startB);
-    await updateActivity(taskA.id, {
+    await startTimer(USER, taskB.id, 15 * 60_000, startB);
+    await updateActivity(USER, taskA.id, {
       title: "Task A Renamed",
       priority: 3,
       deadline: "2026-12-22T23:59:00.000Z",
     });
-    expect((await listActivities()).map((a) => a.id)).toEqual([taskB.id, taskA.id]);
+    expect((await listActivities(USER)).map((a) => a.id)).toEqual([taskB.id, taskA.id]);
     expect(mem.timer.activityId).toBe(taskB.id);
     expect(mem.timer.status).toBe("RUNNING");
 
     // Editing another task's deadline while B's timer is running must NOT stop B's timer:
     // B stays pinned at front (index 0) and A moves right behind it at index 1.
-    await updateActivity(taskA.id, {
+    await updateActivity(USER, taskA.id, {
       deadline: "2026-12-20T23:59:00.000Z",
     });
-    expect((await listActivities()).map((a) => a.id)).toEqual([taskB.id, taskA.id]);
+    expect((await listActivities(USER)).map((a) => a.id)).toEqual([taskB.id, taskA.id]);
     expect(mem.timer.activityId).toBe(taskB.id);
     expect(mem.timer.status).toBe("RUNNING");
 
     // Creating an urgent task OR syncing a due recurring habit while timer runs on B
     // ALSO keeps B at front and never stops B's focus block!
-    const urgentNew = await createActivity({
+    const urgentNew = await createActivity(USER, {
       title: "Urgent Interrupt",
       priority: 3,
       deadline: "2026-12-19T10:00:00.000Z",
     });
-    const dueHabit = await createActivity({
+    const dueHabit = await createActivity(USER, {
       title: "Morning Habit",
       priority: 3,
       recurrence: "DAILY",
     });
     mem.activities.find((a) => a.id === dueHabit.id)!.status = "COMPLETED";
     mem.activities.find((a) => a.id === dueHabit.id)!.habitNextDueDay = "2026-12-18";
-    await syncRecurringActivities(new Date("2026-12-18T09:00:00.000Z").getTime());
+    await syncRecurringActivities(USER, new Date("2026-12-18T09:00:00.000Z").getTime());
 
-    const activeWhileRunning = await listActivities();
+    const activeWhileRunning = await listActivities(USER);
     expect(activeWhileRunning[0].id).toBe(taskB.id);
     expect(activeWhileRunning.map((a) => a.id)).toContain(urgentNew.id);
     expect(activeWhileRunning.map((a) => a.id)).toContain(dueHabit.id);
@@ -1187,38 +1191,38 @@ describe("transactional queue and timer services", () => {
     expect(mem.timer.status).toBe("RUNNING");
 
     // Explicit manual prioritizeQueue DOES move the urgent task to front, saves B's time, and switches timer
-    await prioritizeQueue();
-    expect((await listActivities())[0].id).toBe(urgentNew.id);
+    await prioritizeQueue(USER);
+    expect((await listActivities(USER))[0].id).toBe(urgentNew.id);
     expect(mem.sessions.filter((s) => s.activityId === taskB.id)).toHaveLength(1);
     expect(mem.timer.activityId).toBe(urgentNew.id);
     expect(mem.timer.status).toBe("IDLE");
 
     // When timer IS idle with 0ms elapsed, editing another task's priority/deadline switches normally
-    await reorderQueuedActivity(taskB.id, 0);
+    await reorderQueuedActivity(USER, taskB.id, 0);
     expect(mem.timer.activityId).toBe(taskB.id);
     expect(mem.timer.status).toBe("IDLE");
-    await updateActivity(taskA.id, { deadline: "2026-12-19T08:00:00.000Z" });
-    expect((await listActivities())[0].id).toBe(taskA.id);
+    await updateActivity(USER, taskA.id, { deadline: "2026-12-19T08:00:00.000Z" });
+    expect((await listActivities(USER))[0].id).toBe(taskA.id);
     expect(mem.timer.activityId).toBe(taskA.id);
   });
 
   it("keeps a running or paused timer on its task when another task is restored or resumed", async () => {
     const urgent = { priority: 3, deadline: "2026-12-19T08:00:00.000Z" };
-    const focus = await createActivity({ title: "Focus", estimateMin: 25, priority: 1 });
-    const archived = await createActivity({ title: "Archived urgent", ...urgent });
-    const parked = await createActivity({ title: "Parked urgent", ...urgent });
-    await deleteActivity(archived.id);
-    await pauseQueuedActivity(parked.id);
+    const focus = await createActivity(USER, { title: "Focus", estimateMin: 25, priority: 1 });
+    const archived = await createActivity(USER, { title: "Archived urgent", ...urgent });
+    const parked = await createActivity(USER, { title: "Parked urgent", ...urgent });
+    await deleteActivity(USER, archived.id);
+    await pauseQueuedActivity(USER, parked.id);
 
-    await startTimer(focus.id, 25 * 60_000, Date.now() - 5 * 60_000);
-    await restoreActivity(archived.id);
-    expect((await listActivities())[0].id).toBe(focus.id);
+    await startTimer(USER, focus.id, 25 * 60_000, Date.now() - 5 * 60_000);
+    await restoreActivity(USER, archived.id);
+    expect((await listActivities(USER))[0].id).toBe(focus.id);
     expect(mem.timer).toMatchObject({ activityId: focus.id, status: "RUNNING" });
     expect(mem.sessions).toHaveLength(0);
 
-    await pauseTimer();
-    await resumePausedActivity(parked.id);
-    const queue = await listActivities();
+    await pauseTimer(USER);
+    await resumePausedActivity(USER, parked.id);
+    const queue = await listActivities(USER);
     expect(queue[0].id).toBe(focus.id);
     expect(queue.find((a) => a.id === parked.id)?.status).toBe("QUEUED");
     expect(mem.timer).toMatchObject({ activityId: focus.id, status: "PAUSED" });
@@ -1251,16 +1255,17 @@ describe("transactional queue and timer services", () => {
       })
     );
 
+    vi.stubEnv("ML_FEEDBACK_ENABLED", "true");
     try {
       // 1. No explicit type -> ML predicts RESTORATIVE, must NOT feed guess back into /feedback
-      const autoCreated = await createActivity({ title: "Evening stretch" });
+      const autoCreated = await createActivity(USER, { title: "Evening stretch" });
       expect(autoCreated.type).toBe("RESTORATIVE");
       expect(calls.some((c) => c.url.endsWith("/predict"))).toBe(true);
       expect(calls.some((c) => c.url.endsWith("/feedback"))).toBe(false);
 
       // 2. Explicit type without predictedType (e.g. unclicked preview) -> must NOT call /feedback
       calls.length = 0;
-      const unconfirmedPreview = await createActivity({
+      const unconfirmedPreview = await createActivity(USER, {
         title: "Read chapter",
         type: "RESTORATIVE",
       });
@@ -1269,7 +1274,7 @@ describe("transactional queue and timer services", () => {
 
       // 3. Explicit confirmation -> DOES submit /feedback with is_correction: false
       calls.length = 0;
-      await createActivity({
+      await createActivity(USER, {
         title: "Confirmed walk",
         type: "RESTORATIVE",
         predictedType: "RESTORATIVE",
@@ -1285,7 +1290,7 @@ describe("transactional queue and timer services", () => {
 
       // 4. Explicit override -> DOES submit /feedback with is_correction: true
       calls.length = 0;
-      await createActivity({
+      await createActivity(USER, {
         title: "Tax filing",
         type: "ESSENTIAL",
         predictedType: "PRODUCTIVE",
@@ -1305,38 +1310,38 @@ describe("transactional queue and timer services", () => {
 
   it("acquires the TimerState FOR UPDATE lock via lockTimerSingletons in createActivity and updateActivity", async () => {
     const beforeCreate = mem.timerLockCount;
-    const task = await createActivity({ title: "Lock checked task", estimateMin: 25 });
+    const task = await createActivity(USER, { title: "Lock checked task", estimateMin: 25 });
     expect(mem.timerLockCount).toBe(beforeCreate + 1);
 
     const beforeUpdate = mem.timerLockCount;
-    await updateActivity(task.id, { estimateMin: 40, priority: 3 });
+    await updateActivity(USER, task.id, { estimateMin: 40, priority: 3 });
     expect(mem.timerLockCount).toBe(beforeUpdate + 1);
   });
 
   it("clamps timer durationMs to 240 minutes for long task estimates across create, update, rotate, and restore", async () => {
-    const tLong = await createActivity({ title: "Marathon Build", estimateMin: 480, priority: 2 });
+    const tLong = await createActivity(USER, { title: "Marathon Build", estimateMin: 480, priority: 2 });
     expect(tLong.estimateMin).toBe(480);
     expect(mem.timer.durationMs).toBe(MAX_TIMER_DURATION_MS);
 
-    await updateActivity(tLong.id, { estimateMin: 360 });
+    await updateActivity(USER, tLong.id, { estimateMin: 360 });
     expect(mem.timer.durationMs).toBe(MAX_TIMER_DURATION_MS);
 
-    const tShort = await createActivity({ title: "Quick Check", estimateMin: 15, priority: 1 });
-    await rotateQueue();
+    const tShort = await createActivity(USER, { title: "Quick Check", estimateMin: 15, priority: 1 });
+    await rotateQueue(USER);
     expect(mem.timer.activityId).toBe(tShort.id);
     expect(mem.timer.durationMs).toBe(15 * 60_000);
 
-    await rotateQueue();
+    await rotateQueue(USER);
     expect(mem.timer.activityId).toBe(tLong.id);
     expect(mem.timer.durationMs).toBe(MAX_TIMER_DURATION_MS);
 
-    await deleteActivity(tLong.id);
-    await restoreActivity(tLong.id);
+    await deleteActivity(USER, tLong.id);
+    await restoreActivity(USER, tLong.id);
     expect(mem.timer.durationMs).toBe(MAX_TIMER_DURATION_MS);
   });
 
   it("restoreActivity preserves subtasks on non-archived items and inserts archived items by priority/deadline", async () => {
-    const lowTask = await createActivity({
+    const lowTask = await createActivity(USER, {
       title: "Low Priority",
       estimateMin: 20,
       priority: 1,
@@ -1345,29 +1350,29 @@ describe("transactional queue and timer services", () => {
     expect(lowTask.subtasks).toHaveLength(1);
 
     // Calling restore on a non-archived item still returns its subtasks
-    const alreadyActive = await restoreActivity(lowTask.id);
+    const alreadyActive = await restoreActivity(USER, lowTask.id);
     expect(alreadyActive.subtasks).toHaveLength(1);
     expect(alreadyActive.subtasks[0].title).toBe("Checklist item");
 
     // Archive a high-priority urgent task, then restore -> should jump ahead of Low Priority
-    const urgentTask = await createActivity({
+    const urgentTask = await createActivity(USER, {
       title: "Urgent Launch",
       estimateMin: 30,
       priority: 3,
       deadline: "2026-12-20T12:00:00.000Z",
     });
-    await deleteActivity(urgentTask.id);
+    await deleteActivity(USER, urgentTask.id);
     expect(mem.timer.activityId).toBe(lowTask.id);
 
-    await restoreActivity(urgentTask.id);
-    const active = await listActivities();
+    await restoreActivity(USER, urgentTask.id);
+    const active = await listActivities(USER);
     expect(active.map((a) => a.id)).toEqual([urgentTask.id, lowTask.id]);
     expect(mem.timer.activityId).toBe(urgentTask.id);
     expect(mem.timer.durationMs).toBe(30 * 60_000);
   });
 
   it("advances habit deadlines across completions and syncs so habits do not go permanently overdue", async () => {
-    const habit = await createActivity({
+    const habit = await createActivity(USER, {
       title: "Daily Vitamins",
       estimateMin: 5,
       priority: 2,
@@ -1376,7 +1381,7 @@ describe("transactional queue and timer services", () => {
     });
 
     const dec16Ms = new Date("2026-12-16T10:00:00.000Z").getTime();
-    await completeCurrentActivity(dec16Ms);
+    await completeCurrentActivity(USER, dec16Ms);
 
     const afterComplete = mem.activities.find((a) => a.id === habit.id)!;
     expect(afterComplete.habitNextDueDay).toBe("2026-12-17");
@@ -1384,15 +1389,15 @@ describe("transactional queue and timer services", () => {
 
     // Syncing 3 days later on Dec 20 advances the missed deadline cleanly to Dec 20
     const dec20Ms = new Date("2026-12-20T09:00:00.000Z").getTime();
-    await syncRecurringActivities(dec20Ms);
+    await syncRecurringActivities(USER, dec20Ms);
     const afterSync = mem.activities.find((a) => a.id === habit.id)!;
     expect(afterSync.status).toBe("QUEUED");
     expect(afterSync.deadline?.toISOString()).toBe("2026-12-20T23:59:00.000Z");
   });
 
   it("automatically rotates renamed isBreak breaks back after completion while keeping user-named tasks at the front", async () => {
-    const work = await createActivity({ title: "Ship Core API", estimateMin: 45, priority: 2 });
-    const restBreak = await createActivity({
+    const work = await createActivity(USER, { title: "Ship Core API", estimateMin: 45, priority: 2 });
+    const restBreak = await createActivity(USER, {
       title: "Restorative Break",
       category: "Recovery",
       type: "RESTORATIVE",
@@ -1403,20 +1408,20 @@ describe("transactional queue and timer services", () => {
     expect(restBreak.isBreak).toBe(true);
 
     // Renaming a break or changing its category preserves isBreak: true
-    const renamedBreak = await updateActivity(restBreak.id, {
+    const renamedBreak = await updateActivity(USER, restBreak.id, {
       title: "Tea & Stretch",
       category: "Wellness",
     });
     expect(renamedBreak.isBreak).toBe(true);
 
     // Simulate takeRestorativeBreak putting the break at index 0 and starting timer
-    await reorderQueuedActivity(restBreak.id, 0);
+    await reorderQueuedActivity(USER, restBreak.id, 0);
     const startMs = new Date("2026-12-18T10:00:00.000Z").getTime();
-    await startTimer(restBreak.id, 5 * 60_000, startMs);
+    await startTimer(USER, restBreak.id, 5 * 60_000, startMs);
 
-    await completeTimerSession(startMs + 5 * 60_000);
+    await completeTimerSession(USER, startMs + 5 * 60_000);
 
-    const queuedIds = (await listActivities())
+    const queuedIds = (await listActivities(USER))
       .filter((a) => a.status === "QUEUED")
       .map((a) => a.id);
     expect(queuedIds).toEqual([work.id, restBreak.id]);
@@ -1424,7 +1429,7 @@ describe("transactional queue and timer services", () => {
     expect(mem.timer.durationMs).toBe(45 * 60_000);
 
     // A regular user task that happens to have the same title & category (isBreak: false) stays put
-    const userNamedTask = await createActivity({
+    const userNamedTask = await createActivity(USER, {
       title: "Restorative Break",
       category: "Recovery",
       type: "RESTORATIVE",
@@ -1432,11 +1437,11 @@ describe("transactional queue and timer services", () => {
       priority: 2,
     });
     expect(userNamedTask.isBreak).toBe(false);
-    await reorderQueuedActivity(userNamedTask.id, 0);
-    await startTimer(userNamedTask.id, 15 * 60_000, startMs + 30 * 60_000);
-    await completeTimerSession(startMs + 45 * 60_000);
+    await reorderQueuedActivity(USER, userNamedTask.id, 0);
+    await startTimer(USER, userNamedTask.id, 15 * 60_000, startMs + 30 * 60_000);
+    await completeTimerSession(USER, startMs + 45 * 60_000);
 
-    const queuedAfterUserTask = (await listActivities())
+    const queuedAfterUserTask = (await listActivities(USER))
       .filter((a) => a.status === "QUEUED")
       .map((a) => a.id);
     expect(queuedAfterUserTask[0]).toBe(userNamedTask.id);
@@ -1465,14 +1470,14 @@ describe("transactional queue and timer services", () => {
   });
 
   it("reuses the locked profile without extra profile.findUnique calls across pause and completeTimerSession", async () => {
-    const task = await createActivity({ title: "No Extra Lookups", estimateMin: 25 });
+    const task = await createActivity(USER, { title: "No Extra Lookups", estimateMin: 25 });
     const baseMs = new Date("2026-12-18T10:00:00.000Z").getTime();
 
     mem.profileFindCount = 0;
-    await startTimer(task.id, 25 * 60_000, baseMs);
-    await pauseTimer(baseMs + 5 * 60_000);
-    await startTimer(task.id, undefined, baseMs + 6 * 60_000);
-    await completeTimerSession(baseMs + 26 * 60_000);
+    await startTimer(USER, task.id, 25 * 60_000, baseMs);
+    await pauseTimer(USER, baseMs + 5 * 60_000);
+    await startTimer(USER, task.id, undefined, baseMs + 6 * 60_000);
+    await completeTimerSession(USER, baseMs + 26 * 60_000);
 
     expect(mem.profileFindCount).toBe(0);
     expect(mem.sessions).toHaveLength(1);

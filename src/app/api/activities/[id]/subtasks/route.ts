@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { apiErrorResponse, parseJsonBody } from "@/lib/api-error";
+import { requireWriter } from "@/lib/current-user";
 import { subtaskActionSchema } from "@/lib/schemas";
 import {
   addSubtask,
@@ -15,22 +16,23 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    const user = await requireWriter();
     const body = await parseJsonBody(req, subtaskActionSchema);
     const { id: activityId } = await context.params;
 
     switch (body.action) {
       case "add":
-        await addSubtask(activityId, body.title);
+        await addSubtask(user.id, activityId, body.title);
         break;
       case "toggle":
-        await toggleSubtask(activityId, body.subtaskId, body.completed);
+        await toggleSubtask(user.id, activityId, body.subtaskId, body.completed);
         break;
       case "delete":
-        await deleteSubtask(activityId, body.subtaskId);
+        await deleteSubtask(user.id, activityId, body.subtaskId);
         break;
     }
 
-    const state = await getWorkspaceState();
+    const state = await getWorkspaceState(user.id);
     return NextResponse.json({ state });
   } catch (err) {
     return apiErrorResponse(err);

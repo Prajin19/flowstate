@@ -20,7 +20,6 @@ import type { TimerSnapshotDTO } from "@/types/flowstate";
 export const DEFAULT_DURATION_MS = DEFAULT_TIMER_DURATION_MS;
 
 export const DEFAULT_PROFILE_SNAPSHOT = {
-  id: 1,
   xp: 0,
   dailyGoal: 60,
   timezone: "UTC",
@@ -73,13 +72,13 @@ export function resolveReadOnlyTimerDTO(
   return toTimerDTO(row);
 }
 
-export async function ensureSingletons(tx: Prisma.TransactionClient) {
+export async function ensureSingletons(tx: Prisma.TransactionClient, userId: string) {
   const [timer, profile] = await Promise.all([
     tx.timerState.upsert({
-      where: { id: 1 },
+      where: { userId },
       update: {},
       create: {
-        id: 1,
+        userId,
         status: "IDLE",
         durationMs: DEFAULT_DURATION_MS,
         accumulated: 0,
@@ -88,22 +87,22 @@ export async function ensureSingletons(tx: Prisma.TransactionClient) {
       },
     }),
     tx.profile.upsert({
-      where: { id: 1 },
+      where: { userId },
       update: {},
-      create: { id: 1, xp: 0, dailyGoal: 60 },
+      create: { userId, xp: 0, dailyGoal: 60 },
     }),
   ]);
   return { timer, profile };
 }
 
 /**
- * Acquires a row-level PostgreSQL FOR UPDATE lock on TimerState(id=1) before reading
- * its current state so concurrent timer/queue transactions serialize safely.
+ * Acquires a row-level PostgreSQL FOR UPDATE lock on this person's TimerState before
+ * reading it, so their concurrent timer/queue transactions serialize safely without blocking others.
  */
-export async function lockTimerSingletons(tx: Prisma.TransactionClient) {
-  const { profile } = await ensureSingletons(tx);
-  await tx.$queryRaw`SELECT "id" FROM "TimerState" WHERE "id" = 1 FOR UPDATE`;
-  const timer = await tx.timerState.findUniqueOrThrow({ where: { id: 1 } });
+export async function lockTimerSingletons(tx: Prisma.TransactionClient, userId: string) {
+  const { profile } = await ensureSingletons(tx, userId);
+  await tx.$queryRaw`SELECT "userId" FROM "TimerState" WHERE "userId" = ${userId} FOR UPDATE`;
+  const timer = await tx.timerState.findUniqueOrThrow({ where: { userId } });
   return { timer, profile };
 }
 
@@ -203,6 +202,7 @@ export async function commitElapsedTimerSession(
   endedAt: Date;
 } | null> {
   if (!timerRow.activityId) return null;
+  const { userId } = timerRow;
 
   const existingSessionId =
     (timerRow as { activeSessionId?: string | null }).activeSessionId ?? null;
@@ -210,7 +210,7 @@ export async function commitElapsedTimerSession(
   const segment = computeActiveSegment(timerRow, nowMs);
 
   const activity = await tx.activity.findUnique({
-    where: { id: timerRow.activityId },
+    where: { id: timerRow.activityId, userId },
     select: { id: true },
   });
   if (!activity) return null;
@@ -222,7 +222,7 @@ export async function commitElapsedTimerSession(
       return null;
     }
     const casWhere = {
-      id: 1,
+      userId,
       status: timerRow.status,
       activityId: timerRow.activityId,
       startedAt: timerRow.startedAt,
@@ -243,10 +243,10 @@ export async function commitElapsedTimerSession(
       return null;
     }
     const existingSession = await tx.session.findUnique({
-      where: { id: existingSessionId },
+      where: { id: existingSessionId, userId },
     });
     const profile =
-      options.profile ?? (await tx.profile.findUnique({ where: { id: 1 } }));
+      options.profile ?? (await tx.profile.findUnique({ where: { userId } }));
     if (
       !existingSession ||
       existingSession.activityId !== activity.id ||
@@ -290,7 +290,7 @@ export async function commitElapsedTimerSession(
   // running/paused timer snapshot may persist the session and award XP.
   const claimed = await tx.timerState.updateMany({
     where: {
-      id: 1,
+      userId,
       status: timerRow.status,
       activityId: timerRow.activityId,
       startedAt: timerRow.startedAt,
@@ -306,12 +306,12 @@ export async function commitElapsedTimerSession(
 
   let sessionRow: { id: string; startedAt: Date; endedAt: Date | null; durationMs: number };
   const existingSession = existingSessionId
-    ? await tx.session.findUnique({ where: { id: existingSessionId } })
+    ? await tx.session.findUnique({ where: { id: existingSessionId, userId } })
     : null;
   const profile: ProfileUnlockContext | null =
     options.profile ??
     (existingSession
-      ? await tx.profile.findUnique({ where: { id: 1 } })
+      ? await tx.profile.findUnique({ where: { userId } })
       : null);
 
   const canConsolidate =
@@ -335,6 +335,7 @@ export async function commitElapsedTimerSession(
   } else {
     sessionRow = await tx.session.create({
       data: {
+        userId,
         activityId: activity.id,
         startedAt: segment.startedAt,
         endedAt: segment.endedAt,
@@ -343,7 +344,7 @@ export async function commitElapsedTimerSession(
     });
     if (mode === "pause") {
       await tx.timerState.update({
-        where: { id: 1 },
+        where: { userId },
         data: { activeSessionId: sessionRow.id },
       });
     }
@@ -356,14 +357,14 @@ export async function commitElapsedTimerSession(
     }),
     segment.xpEarned > 0
       ? tx.profile.upsert({
-        where: { id: 1 },
+        where: { userId },
         update: { xp: { increment: segment.xpEarned } },
-        create: { id: 1, xp: segment.xpEarned, dailyGoal: 60 },
+        create: { userId, xp: segment.xpEarned, dailyGoal: 60 },
       })
       : Promise.resolve(profile as DbProfile | ProfileUnlockContext | null),
   ]);
 
-  await syncAchievementUnlocksInTx(tx, nowMs, updatedProfile ?? undefined);
+  await syncAchievementUnlocksInTx(tx, userId, nowMs, updatedProfile ?? undefined);
 
   return {
     sessionId: sessionRow.id,
@@ -399,9 +400,9 @@ export async function persistQueuePositions(
   );
 }
 
-export async function bumpWorkspaceVersion(tx: Prisma.TransactionClient): Promise<void> {
+export async function bumpWorkspaceVersion(tx: Prisma.TransactionClient, userId: string): Promise<void> {
   await tx.timerState.update({
-    where: { id: 1 },
+    where: { userId },
     data: { version: { increment: 1 } },
   });
 }
@@ -442,7 +443,7 @@ export function keepActiveTimerAtFront<T extends queueEngine.QueueItem>(
 }
 
 /**
- * Keeps TimerState(id=1) aligned with the active front queued task.
+ * Keeps the owner's TimerState aligned with the active front queued task.
  * If the front task changes while a timer holds elapsed focus time or is running,
  * commits that elapsed focus time to the previous task before switching to the new front task.
  */
@@ -453,6 +454,7 @@ export async function syncTimerToFrontActivity(
   nowMs: number = Date.now(),
   profile?: ProfileUnlockContext
 ): Promise<void> {
+  const { userId } = timer;
   const nextId = nextFront?.id ?? null;
   if (timer.activityId === nextId) {
     return;
@@ -463,7 +465,7 @@ export async function syncTimerToFrontActivity(
   }
 
   await tx.timerState.update({
-    where: { id: 1 },
+    where: { userId },
     data: {
       activityId: nextId,
       status: "IDLE",

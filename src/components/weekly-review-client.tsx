@@ -17,19 +17,23 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { useActiveUser } from "@/hooks/use-active-user";
 import { apiRequest } from "@/lib/api-client";
 import { ACTIVITY_TYPE_META, formatDurationCompact } from "@/lib/format";
 import type { WeeklyReviewDTO, WeeklyReviewSessionDTO } from "@/types/flowstate";
 
 interface WeeklyReviewClientProps {
+  userId: string;
   initialReview: WeeklyReviewDTO | null;
   dbError?: string | null;
 }
 
 export function WeeklyReviewClient({
+  userId,
   initialReview,
   dbError,
 }: WeeklyReviewClientProps) {
+  useActiveUser(userId);
   const [sessions, setSessions] = useState<WeeklyReviewSessionDTO[]>(
     initialReview?.sessions ?? []
   );

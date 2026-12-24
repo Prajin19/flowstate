@@ -26,9 +26,9 @@ import type { ActivityDTO } from "@/types/flowstate";
 
 type TxClient = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
-async function loadOrderedActivities(tx: TxClient) {
+async function loadOrderedActivities(tx: TxClient, userId: string) {
   return tx.activity.findMany({
-    where: { archivedAt: null },
+    where: { userId, archivedAt: null },
     orderBy: [{ position: "asc" }, { createdAt: "asc" }],
     include: {
       subtasks: { orderBy: [{ position: "asc" }, { createdAt: "asc" }] },
@@ -36,7 +36,7 @@ async function loadOrderedActivities(tx: TxClient) {
   });
 }
 
-async function loadLastWorkedContext(tx: TxClient): Promise<{
+async function loadLastWorkedContext(tx: TxClient, userId: string): Promise<{
   lastWorkedMap: Map<string, number | null>;
   lastSessionType: ActivityType | null;
 }> {
@@ -45,9 +45,11 @@ async function loadLastWorkedContext(tx: TxClient): Promise<{
   const [grouped, latest] = await Promise.all([
     tx.session.groupBy({
       by: ["activityId"],
+      where: { userId },
       _max: { endedAt: true, startedAt: true },
     }),
     tx.session.findFirst({
+      where: { userId },
       orderBy: { startedAt: "desc" },
       select: { activity: { select: { type: true } } },
     }),
@@ -81,11 +83,11 @@ function assertQueueTarget(
   }
 }
 
-export async function rotateQueue(): Promise<ActivityDTO[]> {
+export async function rotateQueue(userId: string): Promise<ActivityDTO[]> {
   const rows = await prisma.$transaction(async (tx) => {
     const now = Date.now();
-    const { timer, profile } = await lockTimerSingletons(tx);
-    const items = await loadOrderedActivities(tx);
+    const { timer, profile } = await lockTimerSingletons(tx, userId);
+    const items = await loadOrderedActivities(tx, userId);
     const prevCur = queueEngine.current(items);
     if (!prevCur) return items;
 
@@ -103,7 +105,7 @@ export async function rotateQueue(): Promise<ActivityDTO[]> {
         await commitElapsedTimerSession(tx, timer, now, { profile });
       }
       await tx.timerState.update({
-        where: { id: 1 },
+        where: { userId },
         data: {
           activityId: nextCur.id,
           status: "IDLE",
@@ -116,8 +118,8 @@ export async function rotateQueue(): Promise<ActivityDTO[]> {
       });
     }
 
-    await bumpWorkspaceVersion(tx);
-    return loadOrderedActivities(tx);
+    await bumpWorkspaceVersion(tx, userId);
+    return loadOrderedActivities(tx, userId);
   });
 
   return rows.map(toActivityDTO);
@@ -128,11 +130,11 @@ export async function rotateQueue(): Promise<ActivityDTO[]> {
  * and promotes the next task by deadline -> priority -> time since last worked on,
  * balanced across energy types.
  */
-export async function smartRotateQueue(): Promise<ActivityDTO[]> {
+export async function smartRotateQueue(userId: string): Promise<ActivityDTO[]> {
   const rows = await prisma.$transaction(async (tx) => {
     const now = Date.now();
-    const { timer, profile } = await lockTimerSingletons(tx);
-    const items = await loadOrderedActivities(tx);
+    const { timer, profile } = await lockTimerSingletons(tx, userId);
+    const items = await loadOrderedActivities(tx, userId);
     const prevCur = queueEngine.current(items);
     if (!prevCur) return items;
 
@@ -140,7 +142,7 @@ export async function smartRotateQueue(): Promise<ActivityDTO[]> {
       await commitElapsedTimerSession(tx, timer, now, { profile });
     }
 
-    const { lastWorkedMap } = await loadLastWorkedContext(tx);
+    const { lastWorkedMap } = await loadLastWorkedContext(tx, userId);
     // Outgoing task was just on stage, so update its recency timestamp before ranking.
     lastWorkedMap.set(prevCur.id, now);
 
@@ -159,7 +161,7 @@ export async function smartRotateQueue(): Promise<ActivityDTO[]> {
         data: { rotateCount: { increment: 1 } },
       });
       await tx.timerState.update({
-        where: { id: 1 },
+        where: { userId },
         data: {
           activityId: nextCur.id,
           status: "IDLE",
@@ -172,8 +174,8 @@ export async function smartRotateQueue(): Promise<ActivityDTO[]> {
       });
     }
 
-    await bumpWorkspaceVersion(tx);
-    return loadOrderedActivities(tx);
+    await bumpWorkspaceVersion(tx, userId);
+    return loadOrderedActivities(tx, userId);
   });
 
   return rows.map(toActivityDTO);
@@ -183,15 +185,15 @@ export async function smartRotateQueue(): Promise<ActivityDTO[]> {
  * Orders the entire active queue using deadline -> priority -> idle time
  * while interleaving activity types to balance energy.
  */
-export async function prioritizeQueue(): Promise<ActivityDTO[]> {
+export async function prioritizeQueue(userId: string): Promise<ActivityDTO[]> {
   const rows = await prisma.$transaction(async (tx) => {
     const now = Date.now();
-    const { timer, profile } = await lockTimerSingletons(tx);
-    const items = await loadOrderedActivities(tx);
+    const { timer, profile } = await lockTimerSingletons(tx, userId);
+    const items = await loadOrderedActivities(tx, userId);
     const prevCur = queueEngine.current(items);
     if (!prevCur) return items;
 
-    const { lastWorkedMap, lastSessionType } = await loadLastWorkedContext(tx);
+    const { lastWorkedMap, lastSessionType } = await loadLastWorkedContext(tx, userId);
     const updated = queueEngine.prioritize(items, {
       nowMs: now,
       lastType: lastSessionType,
@@ -205,21 +207,22 @@ export async function prioritizeQueue(): Promise<ActivityDTO[]> {
       await syncTimerToFrontActivity(tx, timer, nextCur, now, profile);
     }
 
-    await bumpWorkspaceVersion(tx);
-    return loadOrderedActivities(tx);
+    await bumpWorkspaceVersion(tx, userId);
+    return loadOrderedActivities(tx, userId);
   });
 
   return rows.map(toActivityDTO);
 }
 
 export async function completeCurrentActivity(
+  userId: string,
   nowMs: number = Date.now()
 ): Promise<ActivityDTO[]> {
   const { rows, todayStr } = await prisma.$transaction(async (tx) => {
     const now = nowMs;
-    const { timer, profile } = await lockTimerSingletons(tx);
+    const { timer, profile } = await lockTimerSingletons(tx, userId);
     const todayStr = isoDateInTimeZone(new Date(now), normalizeTimeZone(profile.timezone));
-    const items = await loadOrderedActivities(tx);
+    const items = await loadOrderedActivities(tx, userId);
     const cur = queueEngine.current(items);
     if (!cur) return { rows: items, todayStr };
 
@@ -231,7 +234,7 @@ export async function completeCurrentActivity(
     const updatedProfile =
       completionXp > 0
         ? await tx.profile.update({
-            where: { id: 1 },
+            where: { userId },
             data: { xp: { increment: completionXp } },
           })
         : {
@@ -266,7 +269,7 @@ export async function completeCurrentActivity(
 
     const nextCur = queueEngine.current(updated);
     await tx.timerState.update({
-      where: { id: 1 },
+      where: { userId },
       data: {
         activityId: nextCur?.id ?? null,
         status: "IDLE",
@@ -278,10 +281,10 @@ export async function completeCurrentActivity(
       },
     });
 
-    await syncAchievementUnlocksInTx(tx, now, updatedProfile);
-    await bumpWorkspaceVersion(tx);
+    await syncAchievementUnlocksInTx(tx, userId, now, updatedProfile);
+    await bumpWorkspaceVersion(tx, userId);
 
-    return { rows: await loadOrderedActivities(tx), todayStr };
+    return { rows: await loadOrderedActivities(tx, userId), todayStr };
   });
 
   return rows.map((row) => toActivityDTO(row, effectiveHabitStreak(row, todayStr)));
@@ -292,12 +295,13 @@ export async function completeCurrentActivity(
  * in the user's configured timezone, updating broken streaks cleanly.
  */
 export async function syncRecurringActivities(
+  userId: string,
   nowMs: number = Date.now()
 ): Promise<ActivityDTO[]> {
   const { rows, todayStr } = await prisma.$transaction(async (tx) => {
-    const { timer, profile } = await lockTimerSingletons(tx);
+    const { timer, profile } = await lockTimerSingletons(tx, userId);
     const todayStr = isoDateInTimeZone(new Date(nowMs), normalizeTimeZone(profile.timezone));
-    const items = await loadOrderedActivities(tx);
+    const items = await loadOrderedActivities(tx, userId);
 
     const dueItems = items.filter((item) => isHabitDueForRequeue(item, todayStr));
     if (dueItems.length === 0) {
@@ -340,18 +344,18 @@ export async function syncRecurringActivities(
       await syncTimerToFrontActivity(tx, timer, nextCur, nowMs, profile);
     }
 
-    await bumpWorkspaceVersion(tx);
-    return { rows: await loadOrderedActivities(tx), todayStr };
+    await bumpWorkspaceVersion(tx, userId);
+    return { rows: await loadOrderedActivities(tx, userId), todayStr };
   });
 
   return rows.map((row) => toActivityDTO(row, effectiveHabitStreak(row, todayStr)));
 }
 
-export async function pauseQueuedActivity(id: string): Promise<ActivityDTO[]> {
+export async function pauseQueuedActivity(userId: string, id: string): Promise<ActivityDTO[]> {
   const rows = await prisma.$transaction(async (tx) => {
     const now = Date.now();
-    const { timer, profile } = await lockTimerSingletons(tx);
-    const items = await loadOrderedActivities(tx);
+    const { timer, profile } = await lockTimerSingletons(tx, userId);
+    const items = await loadOrderedActivities(tx, userId);
     assertQueueTarget(items, id, "QUEUED", "pause");
 
     const updated = queueEngine.pause(items, id);
@@ -361,7 +365,7 @@ export async function pauseQueuedActivity(id: string): Promise<ActivityDTO[]> {
       await commitElapsedTimerSession(tx, timer, now, { profile });
       const nextCur = queueEngine.current(updated);
       await tx.timerState.update({
-        where: { id: 1 },
+        where: { userId },
         data: {
           activityId: nextCur?.id ?? null,
           status: "IDLE",
@@ -374,18 +378,18 @@ export async function pauseQueuedActivity(id: string): Promise<ActivityDTO[]> {
       });
     }
 
-    await bumpWorkspaceVersion(tx);
-    return loadOrderedActivities(tx);
+    await bumpWorkspaceVersion(tx, userId);
+    return loadOrderedActivities(tx, userId);
   });
 
   return rows.map(toActivityDTO);
 }
 
-export async function resumePausedActivity(id: string): Promise<ActivityDTO[]> {
+export async function resumePausedActivity(userId: string, id: string): Promise<ActivityDTO[]> {
   const rows = await prisma.$transaction(async (tx) => {
     const now = Date.now();
-    const { timer, profile } = await lockTimerSingletons(tx);
-    const items = await loadOrderedActivities(tx);
+    const { timer, profile } = await lockTimerSingletons(tx, userId);
+    const items = await loadOrderedActivities(tx, userId);
     assertQueueTarget(items, id, "PAUSED", "resume");
 
     const updated = keepActiveTimerAtFront(timer, queueEngine.resume(items, id));
@@ -396,21 +400,22 @@ export async function resumePausedActivity(id: string): Promise<ActivityDTO[]> {
       await syncTimerToFrontActivity(tx, timer, nextCur, now, profile);
     }
 
-    await bumpWorkspaceVersion(tx);
-    return loadOrderedActivities(tx);
+    await bumpWorkspaceVersion(tx, userId);
+    return loadOrderedActivities(tx, userId);
   });
 
   return rows.map(toActivityDTO);
 }
 
 export async function reorderQueuedActivity(
+  userId: string,
   id: string,
   newIndex: number
 ): Promise<ActivityDTO[]> {
   const rows = await prisma.$transaction(async (tx) => {
     const now = Date.now();
-    const { timer, profile } = await lockTimerSingletons(tx);
-    const items = await loadOrderedActivities(tx);
+    const { timer, profile } = await lockTimerSingletons(tx, userId);
+    const items = await loadOrderedActivities(tx, userId);
     assertQueueTarget(items, id, "QUEUED", "reorder");
 
     const updated = queueEngine.reorder(items, id, newIndex);
@@ -421,8 +426,8 @@ export async function reorderQueuedActivity(
       await syncTimerToFrontActivity(tx, timer, nextCur, now, profile);
     }
 
-    await bumpWorkspaceVersion(tx);
-    return loadOrderedActivities(tx);
+    await bumpWorkspaceVersion(tx, userId);
+    return loadOrderedActivities(tx, userId);
   });
 
   return rows.map(toActivityDTO);

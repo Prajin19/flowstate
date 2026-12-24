@@ -153,6 +153,9 @@ export async function submitClassificationFeedback(input: {
   confidence?: number;
   isCorrection?: boolean;
 }): Promise<{ saved: boolean; totalCorrections?: number }> {
+  // The classifier is shared, so private activity titles stay out of it unless the owner opts in.
+  if (process.env.ML_FEEDBACK_ENABLED !== "true") return { saved: false };
+
   const cleanTitle = input.title.trim();
   if (!cleanTitle || !VALID_TYPES.has(input.correctedType)) {
     return { saved: false };

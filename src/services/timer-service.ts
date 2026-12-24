@@ -28,11 +28,11 @@ export function clampTimerDurationMs(durationMs: number): number {
   return clampTimerMs(durationMs);
 }
 
-export async function getTimerSnapshot(): Promise<TimerSnapshotDTO> {
+export async function getTimerSnapshot(userId: string): Promise<TimerSnapshotDTO> {
   const [existingTimer, queued] = await Promise.all([
-    prisma.timerState.findUnique({ where: { id: 1 } }),
+    prisma.timerState.findUnique({ where: { userId } }),
     prisma.activity.findMany({
-      where: { status: "QUEUED", archivedAt: null },
+      where: { userId, status: "QUEUED", archivedAt: null },
       orderBy: [{ position: "asc" }, { createdAt: "asc" }],
       take: 1,
     }),
@@ -42,6 +42,7 @@ export async function getTimerSnapshot(): Promise<TimerSnapshotDTO> {
 }
 
 export async function startTimer(
+  userId: string,
   activityId?: string,
   durationMs?: number,
   nowMs: number = Date.now()
@@ -51,10 +52,10 @@ export async function startTimer(
     durationMs !== undefined ? clampTimerDurationMs(durationMs) : undefined;
 
   const updated = await prisma.$transaction(async (tx) => {
-    const { timer: lockedTimer, profile } = await lockTimerSingletons(tx);
+    const { timer: lockedTimer, profile } = await lockTimerSingletons(tx, userId);
     let timer = lockedTimer;
     const queued = await tx.activity.findMany({
-      where: { status: "QUEUED", archivedAt: null },
+      where: { userId, status: "QUEUED", archivedAt: null },
       orderBy: [{ position: "asc" }, { createdAt: "asc" }],
     });
     const cur = queueEngine.current(queued);
@@ -64,7 +65,7 @@ export async function startTimer(
       throw new ValidationError("Cannot start timer: no queued activity available");
     }
 
-    const targetRow = await tx.activity.findUnique({ where: { id: targetActivityId } });
+    const targetRow = await tx.activity.findUnique({ where: { id: targetActivityId, userId } });
     if (!targetRow || targetRow.archivedAt !== null) {
       throw new NotFoundError(`Activity ${targetActivityId} not found`);
     }
@@ -81,7 +82,7 @@ export async function startTimer(
     if (switchingActivity) {
       await commitElapsedTimerSession(tx, timer, now, { profile });
       timer = await tx.timerState.update({
-        where: { id: 1 },
+        where: { userId },
         data: {
           activityId: targetActivityId,
           status: "IDLE",
@@ -94,7 +95,7 @@ export async function startTimer(
       });
     } else if (!timer.activityId) {
       timer = await tx.timerState.update({
-        where: { id: 1 },
+        where: { userId },
         data: {
           activityId: targetActivityId,
           durationMs: validatedDurationMs ?? defaultTargetDurationMs,
@@ -106,7 +107,7 @@ export async function startTimer(
       timer.accumulated === 0
     ) {
       timer = await tx.timerState.update({
-        where: { id: 1 },
+        where: { userId },
         data: { durationMs: validatedDurationMs },
       });
     }
@@ -114,7 +115,7 @@ export async function startTimer(
     let nextActiveSessionId = timer.activeSessionId;
     if (!switchingActivity && timer.status === "PAUSED" && timer.activeSessionId) {
       const priorSession = await tx.session.findUnique({
-        where: { id: timer.activeSessionId },
+        where: { id: timer.activeSessionId, userId },
       });
       if (
         !priorSession ||
@@ -132,7 +133,7 @@ export async function startTimer(
 
     const nextEngine = timerEngine.start(toEngineTimer(timer), now);
     return tx.timerState.update({
-      where: { id: 1 },
+      where: { userId },
       data: {
         status: nextEngine.status,
         startedAt: nextEngine.startedAt ? new Date(nextEngine.startedAt) : null,
@@ -148,10 +149,10 @@ export async function startTimer(
   return toTimerDTO(updated);
 }
 
-export async function pauseTimer(nowMs: number = Date.now()): Promise<TimerSnapshotDTO> {
+export async function pauseTimer(userId: string, nowMs: number = Date.now()): Promise<TimerSnapshotDTO> {
   const now = nowMs;
   const updated = await prisma.$transaction(async (tx) => {
-    const { timer, profile } = await lockTimerSingletons(tx);
+    const { timer, profile } = await lockTimerSingletons(tx, userId);
     const nextEngine = timerEngine.pause(toEngineTimer(timer), now);
     const committed = await commitElapsedTimerSession(tx, timer, now, {
       mode: "pause",
@@ -161,13 +162,13 @@ export async function pauseTimer(nowMs: number = Date.now()): Promise<TimerSnaps
 
     if (committed) {
       return tx.timerState.update({
-        where: { id: 1 },
+        where: { userId },
         data: { version: { increment: 1 } },
       });
     }
 
     return tx.timerState.update({
-      where: { id: 1 },
+      where: { userId },
       data: {
         status: nextEngine.status,
         startedAt: null,
@@ -180,12 +181,12 @@ export async function pauseTimer(nowMs: number = Date.now()): Promise<TimerSnaps
   return toTimerDTO(updated);
 }
 
-export async function resetTimer(): Promise<TimerSnapshotDTO> {
+export async function resetTimer(userId: string): Promise<TimerSnapshotDTO> {
   const updated = await prisma.$transaction(async (tx) => {
-    const { timer } = await lockTimerSingletons(tx);
+    const { timer } = await lockTimerSingletons(tx, userId);
     const nextEngine = timerEngine.reset(toEngineTimer(timer));
     return tx.timerState.update({
-      where: { id: 1 },
+      where: { userId },
       data: {
         status: nextEngine.status,
         startedAt: null,
@@ -200,21 +201,21 @@ export async function resetTimer(): Promise<TimerSnapshotDTO> {
   return toTimerDTO(updated);
 }
 
-export async function setTimerDuration(durationMs: number): Promise<TimerSnapshotDTO> {
+export async function setTimerDuration(userId: string, durationMs: number): Promise<TimerSnapshotDTO> {
   const clamped = clampTimerDurationMs(durationMs);
   const updated = await prisma.$transaction(async (tx) => {
-    const { timer } = await lockTimerSingletons(tx);
+    const { timer } = await lockTimerSingletons(tx, userId);
     let activityId = timer.activityId;
     if (!activityId) {
       const queued = await tx.activity.findMany({
-        where: { status: "QUEUED", archivedAt: null },
+        where: { userId, status: "QUEUED", archivedAt: null },
         orderBy: [{ position: "asc" }, { createdAt: "asc" }],
         take: 1,
       });
       activityId = queued[0]?.id ?? null;
     }
     return tx.timerState.update({
-      where: { id: 1 },
+      where: { userId },
       data: {
         activityId,
         durationMs: clamped,
@@ -231,7 +232,7 @@ export async function setTimerDuration(durationMs: number): Promise<TimerSnapsho
   return toTimerDTO(updated);
 }
 
-export async function completeTimerSession(nowMs: number = Date.now()): Promise<{
+export async function completeTimerSession(userId: string, nowMs: number = Date.now()): Promise<{
   sessionId: string | null;
   timer: TimerSnapshotDTO;
   committedMs: number;
@@ -241,14 +242,14 @@ export async function completeTimerSession(nowMs: number = Date.now()): Promise<
 }> {
   const now = nowMs;
   const result = await prisma.$transaction(async (tx) => {
-    const { timer, profile } = await lockTimerSingletons(tx);
+    const { timer, profile } = await lockTimerSingletons(tx, userId);
     const committed = await commitElapsedTimerSession(tx, timer, now, { profile });
 
     if (committed) {
       // Auto-rotate finished recovery breaks away from the front so work resumes automatically
       if (timer.activityId) {
         const queued = await tx.activity.findMany({
-          where: { status: "QUEUED", archivedAt: null },
+          where: { userId, status: "QUEUED", archivedAt: null },
           orderBy: [{ position: "asc" }, { createdAt: "asc" }],
         });
         const front = queueEngine.current(queued);
@@ -259,7 +260,7 @@ export async function completeTimerSession(nowMs: number = Date.now()): Promise<
           queued.length > 1
         ) {
           const allActive = await tx.activity.findMany({
-            where: { archivedAt: null },
+            where: { userId, archivedAt: null },
             orderBy: [{ position: "asc" }, { createdAt: "asc" }],
           });
           const rotated = queueEngine.rotate(allActive);
@@ -267,7 +268,7 @@ export async function completeTimerSession(nowMs: number = Date.now()): Promise<
           const nextCur = queueEngine.current(rotated);
           if (nextCur && nextCur.id !== front.id) {
             await tx.timerState.update({
-              where: { id: 1 },
+              where: { userId },
               data: {
                 activityId: nextCur.id,
                 durationMs: estimateToTimerMs(nextCur.estimateMin),
@@ -278,7 +279,7 @@ export async function completeTimerSession(nowMs: number = Date.now()): Promise<
       }
 
       const resetRow = await tx.timerState.update({
-        where: { id: 1 },
+        where: { userId },
         data: { version: { increment: 1 } },
       });
       return {
@@ -291,7 +292,7 @@ export async function completeTimerSession(nowMs: number = Date.now()): Promise<
       };
     }
 
-    const latestTimer = await tx.timerState.findUniqueOrThrow({ where: { id: 1 } });
+    const latestTimer = await tx.timerState.findUniqueOrThrow({ where: { userId } });
     const alreadyClaimedByPeer =
       latestTimer.status !== timer.status ||
       latestTimer.startedAt?.getTime() !== timer.startedAt?.getTime() ||
@@ -312,7 +313,7 @@ export async function completeTimerSession(nowMs: number = Date.now()): Promise<
     const nextEngine = timerEngine.reset(toEngineTimer(latestTimer));
     const claimedReset = await tx.timerState.updateMany({
       where: {
-        id: 1,
+        userId,
         status: latestTimer.status,
         startedAt: latestTimer.startedAt,
         accumulated: latestTimer.accumulated,
@@ -327,7 +328,7 @@ export async function completeTimerSession(nowMs: number = Date.now()): Promise<
         version: { increment: 1 },
       },
     });
-    const resetRow = await tx.timerState.findUniqueOrThrow({ where: { id: 1 } });
+    const resetRow = await tx.timerState.findUniqueOrThrow({ where: { userId } });
 
     return {
       sessionId: null,

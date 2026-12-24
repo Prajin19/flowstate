@@ -209,7 +209,7 @@ describe("resolveReadOnlyTimerDTO", () => {
   it("binds current queued activity in memory when existing TimerState row has null activityId", () => {
     const derived = resolveReadOnlyTimerDTO(
       {
-        id: 1,
+        userId: "user_1",
         activityId: null,
         status: "IDLE",
         durationMs: 25 * 60000,

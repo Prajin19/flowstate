@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { CompactPlayer } from "@/components/compact-player";
 import { subscribeWorkspaceSync } from "@/lib/cross-window-sync";
+import { useActiveUser } from "@/hooks/use-active-user";
 import { useFlowstateStore } from "@/stores/flowstate-store";
 import type { ActivityDTO, TimerSnapshotDTO } from "@/types/flowstate";
 
@@ -13,11 +14,13 @@ interface PlayerSnapshot {
 }
 
 interface PlayerClientProps {
+  userId: string;
   initialSnapshot: PlayerSnapshot | null;
   dbError?: string | null;
 }
 
-export function PlayerClient({ initialSnapshot, dbError }: PlayerClientProps) {
+export function PlayerClient({ userId, initialSnapshot, dbError }: PlayerClientProps) {
+  useActiveUser(userId);
   const workspace = useFlowstateStore((s) => s.workspace);
   const applyRemoteState = useFlowstateStore((s) => s.applyRemoteState);
   const refreshState = useFlowstateStore((s) => s.refreshState);

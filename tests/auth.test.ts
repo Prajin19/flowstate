@@ -2,68 +2,24 @@ import fs from "fs";
 import path from "path";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  SESSION_COOKIE,
-  SESSION_MAX_AGE_SECONDS,
-  createSessionToken,
-  safeNextPath,
-  verifySessionToken,
-} from "../src/lib/auth";
-import { hashPassword, verifyPassword } from "../src/lib/password";
+import { getAuthSettings } from "../src/lib/auth-config";
+import { safeNextPath } from "../src/lib/safe-path";
 import { config as middlewareConfig, middleware } from "../src/middleware";
 
 const HOST = "flowstate.example";
-const auth = { passwordHash: "scrypt:c2FsdA:a2V5", sessionSecret: "s".repeat(43) };
+const COOKIE = "__Secure-flowstate.session_token=anything";
 
-function request(
-  pathname: string,
-  init: { method?: string; headers?: Record<string, string>; host?: string } = {}
-) {
-  const host = init.host ?? HOST;
-  return new NextRequest(`https://${host}${pathname}`, {
+function request(pathname: string, init: { method?: string; headers?: Record<string, string> } = {}) {
+  return new NextRequest(`https://${HOST}${pathname}`, {
     method: init.method ?? "GET",
-    headers: { host, ...init.headers },
+    headers: { host: HOST, ...init.headers },
   });
 }
 
 const passedThrough = (res: Response) => res.headers.get("x-middleware-next") === "1";
 
-beforeEach(() => {
-  vi.stubEnv("NODE_ENV", "production");
-  vi.stubEnv("APP_PASSWORD_HASH", auth.passwordHash);
-  vi.stubEnv("SESSION_SECRET", auth.sessionSecret);
-});
+beforeEach(() => vi.stubEnv("NODE_ENV", "production"));
 afterEach(() => vi.unstubAllEnvs());
-
-describe("password hashing", () => {
-  it("accepts only the right password and never stores it", async () => {
-    const stored = await hashPassword("correct horse battery");
-    expect(stored).not.toContain("correct");
-    expect(stored).not.toContain("$");
-    expect(await verifyPassword("correct horse battery", stored)).toBe(true);
-    expect(await verifyPassword("correct horse batterY", stored)).toBe(false);
-    expect(await verifyPassword("anything", "not-a-hash")).toBe(false);
-    expect(await verifyPassword("", "scrypt::")).toBe(false);
-  });
-});
-
-describe("session tokens", () => {
-  it("rejects expired, edited and foreign tokens", async () => {
-    const now = Date.UTC(2026, 11, 23);
-    const token = await createSessionToken(auth, now);
-    expect(await verifySessionToken(token, auth, now)).toBe(true);
-
-    const expiry = now + SESSION_MAX_AGE_SECONDS * 1000;
-    expect(await verifySessionToken(token, auth, expiry - 1000)).toBe(true);
-    expect(await verifySessionToken(token, auth, expiry)).toBe(false);
-
-    const [version, exp, signature] = token.split(".");
-    expect(await verifySessionToken(`${version}.${Number(exp) + 1}.${signature}`, auth, now)).toBe(false);
-    expect(await verifySessionToken(undefined, auth, now)).toBe(false);
-    expect(await verifySessionToken(token, { ...auth, passwordHash: "changed" }, now)).toBe(false);
-    expect(await verifySessionToken(token, { ...auth, sessionSecret: "x".repeat(43) }, now)).toBe(false);
-  });
-});
 
 describe("safeNextPath", () => {
   it("keeps paths on this site and drops everything else", () => {
@@ -76,6 +32,7 @@ describe("safeNextPath", () => {
       "/.//evil.example",
       "javascript:alert(1)",
       "/login?next=/login",
+      "/signup?next=/",
       "/api/export",
       "",
       null,
@@ -85,25 +42,57 @@ describe("safeNextPath", () => {
   });
 });
 
-describe("middleware access control", () => {
-  /** Finds every page and API route on disk, so a newly added one is checked automatically. */
-  function appPaths(): string[] {
-    const appDir = path.resolve(__dirname, "../src/app");
-    return (fs.readdirSync(appDir, { recursive: true }) as string[])
-      .map((file) => file.replace(/\\/g, "/"))
-      .filter((file) => /(^|\/)(page\.tsx|route\.ts)$/.test(file))
-      .map((file) => `/${file.replace(/\/?(page\.tsx|route\.ts)$/, "").replace(/\[\w+\]/g, "abc")}`);
-  }
-  const PUBLIC = ["/login", "/api/auth/login", "/api/auth/logout", "/api/health"];
+describe("account settings", () => {
+  it("refuses missing or weak settings in production", () => {
+    const secret = "s".repeat(43);
+    const cases: Array<[string, string, boolean]> = [
+      ["", "", false],
+      ["short", "https://flowstate.example", false],
+      [secret, "", false],
+      [secret, "http://flowstate.example", false],
+      [secret, "not a url", false],
+      [secret, "https://flowstate.example/", true],
+    ];
+    for (const [secretValue, url, usable] of cases) {
+      vi.stubEnv("BETTER_AUTH_SECRET", secretValue);
+      vi.stubEnv("BETTER_AUTH_URL", url);
+      expect(getAuthSettings() !== null, `${secretValue} ${url}`).toBe(usable);
+    }
+    expect(getAuthSettings()?.baseURL).toBe("https://flowstate.example");
+  });
+});
 
-  it("locks every page and API route except the public ones", async () => {
-    const paths = appPaths();
-    expect(paths).toEqual(expect.arrayContaining(["/", "/player", "/review", "/api/export", "/api/activities/abc"]));
+/** Finds every page and API route on disk, so a newly added one is checked automatically. */
+function appFiles(): Array<{ file: string; pathname: string }> {
+  const appDir = path.resolve(__dirname, "../src/app");
+  return (fs.readdirSync(appDir, { recursive: true }) as string[])
+    .map((file) => file.replace(/\\/g, "/"))
+    .filter((file) => /(^|\/)(page\.tsx|route\.ts)$/.test(file))
+    .map((file) => ({
+      file: path.join(appDir, file),
+      pathname: `/${file.replace(/\/?(page\.tsx|route\.ts)$/, "").replace(/\[[\w.]+\]/g, "abc")}`,
+    }));
+}
+
+const PUBLIC = [
+  "/login",
+  "/signup",
+  "/privacy",
+  "/api/auth/abc",
+  "/api/health",
+];
+
+describe("access control", () => {
+  it("sends visitors without a session cookie away from everything private", () => {
+    const paths = appFiles().map((f) => f.pathname);
+    expect(paths).toEqual(
+      expect.arrayContaining([...PUBLIC, "/", "/player", "/review", "/account", "/api/export"])
+    );
     const matcher = new RegExp(`^${middlewareConfig.matcher[0]}$`);
 
     for (const pathname of paths) {
       expect(matcher.test(pathname), `${pathname} skips the middleware`).toBe(true);
-      const res = await middleware(request(pathname));
+      const res = middleware(request(pathname));
       if (PUBLIC.includes(pathname)) {
         expect(passedThrough(res), pathname).toBe(true);
       } else if (pathname.startsWith("/api/")) {
@@ -113,39 +102,30 @@ describe("middleware access control", () => {
         expect(new URL(res.headers.get("location")!).pathname).toBe("/login");
       }
     }
+    expect(passedThrough(middleware(request("/api/state", { headers: { cookie: COOKIE } })))).toBe(true);
   });
 
-  it("opens the app with a valid session and rejects a fake one", async () => {
-    const cookie = `${SESSION_COOKIE}=${await createSessionToken(auth)}`;
-    expect(passedThrough(await middleware(request("/api/state", { headers: { cookie } })))).toBe(true);
-    const fake = `${SESSION_COOKIE}=v1.9999999999.${"0".repeat(64)}`;
-    expect((await middleware(request("/api/state", { headers: { cookie: fake } }))).status).toBe(401);
-
-    const fromLogin = await middleware(request("/login?next=/review", { headers: { cookie } }));
-    expect(new URL(fromLogin.headers.get("location")!).pathname).toBe("/review");
+  it("makes every private page and route check the session itself", () => {
+    for (const { file, pathname } of appFiles()) {
+      if (PUBLIC.includes(pathname)) continue;
+      const code = fs.readFileSync(file, "utf8");
+      if (pathname.startsWith("/api/")) {
+        const handlers = code.split(/(?=export async function )/).slice(1);
+        expect(handlers.length, pathname).toBeGreaterThan(0);
+        for (const handler of handlers) {
+          const method = handler.match(/function (\w+)/)![1];
+          const guard = method === "GET" ? /await require(User|Exporter)\(\)/ : /await requireWriter\(\)/;
+          expect(handler, `${method} ${pathname}`).toMatch(guard);
+        }
+      } else {
+        expect(code, pathname).toMatch(/await requirePageUser\(/);
+      }
+    }
   });
 
-  it("stays locked in production when the login settings are missing or too weak", async () => {
-    vi.stubEnv("SESSION_SECRET", "short");
-    expect((await middleware(request("/api/state"))).status).toBe(401);
-    vi.stubEnv("SESSION_SECRET", "");
-    vi.stubEnv("APP_PASSWORD_HASH", "");
-    expect((await middleware(request("/api/state", { host: "localhost:3000" }))).status).toBe(401);
-  });
-
-  it("allows development without a login on localhost only, and not when half set up", async () => {
-    vi.stubEnv("NODE_ENV", "development");
-    vi.stubEnv("APP_PASSWORD_HASH", "");
-    expect((await middleware(request("/api/state", { host: "localhost:3000" }))).status).toBe(401);
-    vi.stubEnv("SESSION_SECRET", "");
-    expect(passedThrough(await middleware(request("/api/state", { host: "localhost:3000" })))).toBe(true);
-    expect((await middleware(request("/api/state", { host: "rebind.example" }))).status).toBe(403);
-  });
-
-  it("blocks changes from other websites even when you are signed in", async () => {
-    const cookie = `${SESSION_COOKIE}=${await createSessionToken(auth)}`;
-    const send = async (headers: Record<string, string>, method = "POST") =>
-      middleware(request("/api/activities", { method, headers: { cookie, ...headers } }));
+  it("blocks changes from other websites even when you are signed in", () => {
+    const send = (headers: Record<string, string>, method = "POST") =>
+      middleware(request("/api/activities", { method, headers: { cookie: COOKIE, ...headers } }));
 
     const blocked: Array<Record<string, string>> = [
       { origin: "https://evil.example" },
@@ -156,10 +136,10 @@ describe("middleware access control", () => {
       {},
     ];
     for (const headers of blocked) {
-      expect((await send(headers)).status, JSON.stringify(headers)).toBe(403);
+      expect(send(headers).status, JSON.stringify(headers)).toBe(403);
     }
-    expect((await send({ origin: "https://evil.example" }, "DELETE")).status).toBe(403);
-    expect(passedThrough(await send({ origin: `https://${HOST}`, "sec-fetch-site": "same-origin" }))).toBe(true);
-    expect(passedThrough(await send({ origin: `https://${HOST}` }))).toBe(true);
+    expect(send({ origin: "https://evil.example" }, "DELETE").status).toBe(403);
+    expect(passedThrough(send({ origin: `https://${HOST}`, "sec-fetch-site": "same-origin" }))).toBe(true);
+    expect(passedThrough(send({ origin: `https://${HOST}` }))).toBe(true);
   });
 });

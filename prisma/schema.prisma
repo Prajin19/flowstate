@@ -32,8 +32,76 @@ enum RecurrenceRule {
   WEEKLY
 }
 
+/// A person with an account. Deleting one deletes everything they own.
+model User {
+  id            String              @id @default(cuid())
+  name          String
+  email         String              @unique
+  /// Required by Better Auth. The app doesn't confirm emails, so nothing reads it.
+  emailVerified Boolean             @default(false)
+  image         String?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @default(now()) @updatedAt
+  authSessions  AuthSession[]
+  accounts      Account[]
+  activities    Activity[]
+  sessions      Session[]
+  timerState    TimerState?
+  profile       Profile?
+  achievements  AchievementUnlock[]
+}
+
+/// A signed-in device. `Session` below is a focus session.
+model AuthSession {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  expiresAt DateTime
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@index([userId])
+}
+
+/// How a person signs in. The password is stored only as a hash.
+model Account {
+  id                    String    @id @default(cuid())
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @default(now()) @updatedAt
+
+  @@index([userId])
+}
+
+/// Single-use tokens, such as password reset links.
+model Verification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  @@index([identifier])
+}
+
 model Activity {
   id                    String         @id @default(cuid())
+  userId                String
+  user                  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   title                 String
   category              String         @default("General")
   type                  ActivityType   @default(PRODUCTIVE)
@@ -56,25 +124,29 @@ model Activity {
   timerStates           TimerState[]
   createdAt             DateTime       @default(now())
 
-  @@index([status, position])
-  @@index([archivedAt, status, position])
+  @@unique([id, userId])
+  @@index([userId, archivedAt, status, position])
 }
 
 model Session {
   id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   activityId String
-  activity   Activity  @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  /// Includes the owner, so a session can't point at someone else's activity.
+  activity   Activity  @relation(fields: [activityId, userId], references: [id, userId], onDelete: Cascade)
   startedAt  DateTime
   endedAt    DateTime?
   durationMs Int
   note       String?
 
-  @@index([startedAt])
-  @@index([activityId])
+  @@index([userId, startedAt])
+  @@index([activityId, userId])
 }
 
 model TimerState {
-  id              Int         @id @default(1)
+  userId          String      @id
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   activityId      String?
   activity        Activity?   @relation(fields: [activityId], references: [id], onDelete: SetNull)
   status          TimerStatus @default(IDLE)
@@ -84,19 +156,26 @@ model TimerState {
   committedMs     Int         @default(0)
   activeSessionId String?
   version         Int         @default(1)
+
+  @@index([activityId])
 }
 
 model Profile {
-  id        Int    @id @default(1)
+  userId    String @id
+  user      User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   xp        Int    @default(0)
   dailyGoal Int    @default(60)
   timezone  String @default("UTC")
 }
 
 model AchievementUnlock {
-  id          String   @id
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id          String
   unlockedAt  DateTime @default(now())
   unlockedDay String
+
+  @@id([userId, id])
 }
 
 model Subtask {
@@ -111,9 +190,11 @@ model Subtask {
   @@index([activityId, position])
 }
 
-/// Counts recent sign-in attempts. Addresses are stored only as keyed hashes.
-model LoginAttempt {
+/// Counts recent actions for the usage limits. Addresses and emails are stored only as keyed hashes.
+model UsageCounter {
   key         String   @id
   count       Int
   windowStart DateTime @db.Timestamptz(3)
+
+  @@index([windowStart])
 }

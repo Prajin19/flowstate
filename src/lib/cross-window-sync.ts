@@ -1,3 +1,4 @@
+import { userScopedKey } from "@/lib/active-user";
 import type { WorkspaceStateDTO } from "@/types/flowstate";
 
 const CHANNEL_NAME = "flowstate-sync";
@@ -15,11 +16,15 @@ const TAB_ID =
     : `tab_${Math.random().toString(36).slice(2)}`;
 
 let sharedChannel: BroadcastChannel | null = null;
+let sharedChannelName = "";
 
 function getChannel(): BroadcastChannel | null {
   if (typeof BroadcastChannel === "undefined") return null;
-  if (!sharedChannel) {
-    sharedChannel = new BroadcastChannel(CHANNEL_NAME);
+  const name = userScopedKey(CHANNEL_NAME);
+  if (!sharedChannel || sharedChannelName !== name) {
+    sharedChannel?.close();
+    sharedChannel = new BroadcastChannel(name);
+    sharedChannelName = name;
   }
   return sharedChannel;
 }

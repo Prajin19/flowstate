@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { apiErrorResponse, parseJsonBody } from "@/lib/api-error";
+import { requireWriter } from "@/lib/current-user";
 import { updateActivityBodySchema } from "@/lib/schemas";
 import {
   deleteActivity,
@@ -15,13 +16,14 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    const user = await requireWriter();
     const { id } = await context.params;
     const body = await parseJsonBody(req, updateActivityBodySchema);
     const activity =
       body.restore === true
-        ? await restoreActivity(id)
-        : await updateActivity(id, body);
-    const state = await getWorkspaceState();
+        ? await restoreActivity(user.id, id)
+        : await updateActivity(user.id, id, body);
+    const state = await getWorkspaceState(user.id);
     return NextResponse.json({ activity, state });
   } catch (err) {
     return apiErrorResponse(err);
@@ -33,9 +35,10 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    const user = await requireWriter();
     const { id } = await context.params;
-    await deleteActivity(id);
-    const state = await getWorkspaceState();
+    await deleteActivity(user.id, id);
+    const state = await getWorkspaceState(user.id);
     return NextResponse.json({ ok: true, state });
   } catch (err) {
     return apiErrorResponse(err);

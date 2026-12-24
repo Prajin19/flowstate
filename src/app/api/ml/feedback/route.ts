@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { apiErrorResponse, parseJsonBody } from "@/lib/api-error";
+import { requireWriter } from "@/lib/current-user";
 import { mlFeedbackSchema } from "@/lib/schemas";
 import { submitClassificationFeedback } from "@/services/ml-classifier-service";
 
@@ -7,6 +8,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
   try {
+    await requireWriter();
     const body = await parseJsonBody(req, mlFeedbackSchema);
 
     const result = await submitClassificationFeedback({

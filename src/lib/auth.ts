@@ -1,95 +1,104 @@
-/**
- * Private single-user login. This module runs in both middleware (Edge) and Node, so it only uses
- * Web Crypto. Password hashing lives in `password.ts`, which needs Node.
- */
-export const SESSION_COOKIE = "flowstate_session";
-export const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
-const MIN_SECRET_LENGTH = 32;
+import { betterAuth } from "better-auth";
+import { APIError, createAuthMiddleware } from "better-auth/api";
+import { prismaAdapter } from "better-auth/adapters/prisma";
+import {
+  AUTH_COOKIE_PREFIX,
+  MAX_NAME_LENGTH,
+  MAX_PASSWORD_LENGTH,
+  MIN_PASSWORD_LENGTH,
+  getAuthSettings,
+  type AuthSettings,
+} from "@/lib/auth-config";
+import { prisma } from "@/lib/prisma";
+import { consumeUsage, deleteOldCounters } from "@/services/usage-service";
 
-export interface AuthConfig {
-  passwordHash: string;
-  sessionSecret: string;
-}
+const HOUR_S = 60 * 60;
+const DAY_S = 24 * HOUR_S;
 
-/** Returns null unless both settings are present and usable, so a half-finished setup never unlocks the app. */
-export function getAuthConfig(): AuthConfig | null {
-  const passwordHash = process.env.APP_PASSWORD_HASH?.trim() ?? "";
-  const sessionSecret = process.env.SESSION_SECRET?.trim() ?? "";
-  if (!passwordHash || sessionSecret.length < MIN_SECRET_LENGTH) return null;
-  return { passwordHash, sessionSecret };
-}
-
-/** Local development may run without a login, but only when neither setting has been filled in. */
-export function isLoginOptional(): boolean {
-  return (
-    process.env.NODE_ENV === "development" &&
-    !process.env.APP_PASSWORD_HASH?.trim() &&
-    !process.env.SESSION_SECRET?.trim()
-  );
-}
-
-function toHex(bytes: ArrayBuffer): string {
-  return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-function fromHex(hex: string): Uint8Array<ArrayBuffer> | null {
-  if (!/^[0-9a-f]{64}$/.test(hex)) return null;
-  const out = new Uint8Array(32);
-  for (let i = 0; i < 32; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  return out;
-}
-
-/** The password hash is part of the key, so changing the password signs out every device. */
-async function sessionKey(config: AuthConfig): Promise<CryptoKey> {
-  return crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(`${config.sessionSecret}\n${config.passwordHash}`),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign", "verify"]
-  );
-}
-
-export async function createSessionToken(
-  config: AuthConfig,
-  nowMs: number = Date.now()
-): Promise<string> {
-  const payload = `v1.${Math.floor(nowMs / 1000) + SESSION_MAX_AGE_SECONDS}`;
-  const signature = await crypto.subtle.sign(
-    "HMAC",
-    await sessionKey(config),
-    new TextEncoder().encode(payload)
-  );
-  return `${payload}.${toHex(signature)}`;
-}
-
-export async function verifySessionToken(
-  token: string | undefined,
-  config: AuthConfig,
-  nowMs: number = Date.now()
-): Promise<boolean> {
-  const match = /^(v1\.(\d{1,12}))\.([0-9a-f]{64})$/.exec(token ?? "");
-  if (!match) return false;
-  const signature = fromHex(match[3]);
-  if (!signature || Number(match[2]) * 1000 <= nowMs) return false;
-  return crypto.subtle.verify(
-    "HMAC",
-    await sessionKey(config),
-    signature,
-    new TextEncoder().encode(match[1])
-  );
-}
-
-/** Only allows paths on this site, so `/login?next=` can't send you to another website. */
-export function safeNextPath(next: string | null | undefined): string {
-  if (!next || !next.startsWith("/")) return "/";
-  try {
-    const base = "http://flowstate.invalid";
-    const url = new URL(next, base);
-    if (url.origin !== base || url.pathname.startsWith("//")) return "/";
-    if (url.pathname === "/login" || url.pathname.startsWith("/api/")) return "/";
-    return `${url.pathname}${url.search}`;
-  } catch {
-    return "/";
+function checkedName(value: unknown): string {
+  const name = typeof value === "string" ? value.trim() : "";
+  if (!name || name.length > MAX_NAME_LENGTH) {
+    throw new APIError("BAD_REQUEST", {
+      message: `Enter a name of up to ${MAX_NAME_LENGTH} characters.`,
+    });
   }
+  return name;
+}
+
+function createAuth({ secret, baseURL }: AuthSettings) {
+  const isDev = process.env.NODE_ENV === "development";
+  const passwordRule = { window: 15 * 60, max: 5 };
+
+  return betterAuth({
+    appName: "FLOWSTATE",
+    secret,
+    baseURL,
+    trustedOrigins: isDev ? ["http://localhost:3000", "http://127.0.0.1:3000"] : [],
+    telemetry: { enabled: false },
+    database: prismaAdapter(prisma, { provider: "postgresql", transaction: true }),
+    session: { modelName: "authSession", expiresIn: 30 * DAY_S, updateAge: DAY_S },
+    emailAndPassword: {
+      enabled: true,
+      minPasswordLength: MIN_PASSWORD_LENGTH,
+      maxPasswordLength: MAX_PASSWORD_LENGTH,
+    },
+    user: { deleteUser: { enabled: true } },
+    databaseHooks: {
+      // The app has no profile pictures, so a request can't store one.
+      user: {
+        create: { before: async (user) => ({ data: { ...user, image: null } }) },
+        update: { before: async (changes) => ({ data: { ...changes, image: null } }) },
+      },
+      // Addresses are only used, hashed, for the limits below.
+      session: { create: { before: async (session) => ({ data: { ...session, ipAddress: "" } }) } },
+    },
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === "/sign-up/email") {
+          const name = checkedName(ctx.body?.name);
+          await deleteOldCounters();
+          return { context: { body: { ...ctx.body, name } } };
+        }
+        if (ctx.path === "/update-user") {
+          return { context: { body: { name: checkedName(ctx.body?.name) } } };
+        }
+        // Better Auth skips the password for people who signed in recently.
+        if (ctx.path === "/delete-user" && !ctx.body?.password) {
+          throw new APIError("BAD_REQUEST", { message: "Enter your password." });
+        }
+      }),
+    },
+    rateLimit: {
+      enabled: !isDev,
+      window: 60,
+      max: 60,
+      customRules: {
+        "/sign-in/email": passwordRule,
+        "/change-password": passwordRule,
+        "/delete-user": passwordRule,
+        "/sign-up/email": { window: HOUR_S, max: 5 },
+      },
+      customStorage: {
+        consume: async (key, rule) => {
+          const retryAfter = await consumeUsage("auth", key, {
+            max: rule.max,
+            windowMs: rule.window * 1000,
+          });
+          return { allowed: retryAfter === null, retryAfter };
+        },
+      },
+    },
+    advanced: { cookiePrefix: AUTH_COOKIE_PREFIX },
+  });
+}
+
+let cached: { key: string; auth: ReturnType<typeof createAuth> } | null = null;
+
+/** Returns null when the app hasn't been set up, so callers must refuse access. */
+export function getAuth() {
+  const settings = getAuthSettings();
+  if (!settings) return null;
+  const key = `${settings.baseURL}\n${settings.secret}`;
+  if (cached?.key !== key) cached = { key, auth: createAuth(settings) };
+  return cached.auth;
 }

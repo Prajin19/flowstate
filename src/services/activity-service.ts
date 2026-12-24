@@ -1,6 +1,7 @@
 import type { Activity, ActivityType, RecurrenceRule, Subtask } from "@prisma/client";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { normalizeRecurrence } from "@/lib/habits";
+import { MAX_ACTIVE_ACTIVITIES, MAX_SUBTASKS } from "@/lib/limits";
 import type { SubtaskChangesPayload } from "@/lib/subtask-diff";
 import { prisma } from "@/lib/prisma";
 import { estimateToTimerMs } from "@/lib/timer-bounds";
@@ -221,9 +222,23 @@ function normalizeSubtasksList(subtasks?: SubtaskInput[]) {
     .filter((item) => item.title.length > 0);
 }
 
-export async function listActivities(): Promise<ActivityDTO[]> {
+function assertRoomForActivity(activeCount: number): void {
+  if (activeCount >= MAX_ACTIVE_ACTIVITIES) {
+    throw new ValidationError(
+      `You can keep up to ${MAX_ACTIVE_ACTIVITIES} activities. Remove one to make room.`
+    );
+  }
+}
+
+function assertSubtaskCount(count: number): void {
+  if (count > MAX_SUBTASKS) {
+    throw new ValidationError(`A checklist can have up to ${MAX_SUBTASKS} items.`);
+  }
+}
+
+export async function listActivities(userId: string): Promise<ActivityDTO[]> {
   const rows = await prisma.activity.findMany({
-    where: { archivedAt: null },
+    where: { userId, archivedAt: null },
     orderBy: [{ position: "asc" }, { createdAt: "asc" }],
     include: {
       subtasks: { orderBy: [{ position: "asc" }, { createdAt: "asc" }] },
@@ -232,9 +247,10 @@ export async function listActivities(): Promise<ActivityDTO[]> {
   return rows.map((row) => toActivityDTO(row));
 }
 
-export async function createActivity(input: CreateActivityInput): Promise<ActivityDTO> {
+export async function createActivity(userId: string, input: CreateActivityInput): Promise<ActivityDTO> {
   const validated = validateCreateActivity(input);
   const cleanSubtasks = normalizeSubtasksList(input.subtasks);
+  assertSubtaskCount(cleanSubtasks.length);
   const hasExplicitType =
     input.type !== undefined && VALID_TYPES.includes(input.type);
 
@@ -258,15 +274,18 @@ export async function createActivity(input: CreateActivityInput): Promise<Activi
   }
 
   const created = await prisma.$transaction(async (tx) => {
-    const { timer, profile } = await lockTimerSingletons(tx);
+    const { timer, profile } = await lockTimerSingletons(tx, userId);
     const existing = await tx.activity.findMany({
-      where: { archivedAt: null },
+      where: { userId, archivedAt: null },
       orderBy: [{ position: "asc" }, { createdAt: "asc" }],
     });
+
+    assertRoomForActivity(existing.length);
 
     const newRow = await tx.activity.create({
       data: {
         ...validated,
+        userId,
         status: "QUEUED",
         position: existing.length,
       },
@@ -314,7 +333,7 @@ export async function createActivity(input: CreateActivityInput): Promise<Activi
       await syncTimerToFrontActivity(tx, timer, curRow ?? null, Date.now(), profile);
     }
 
-    await bumpWorkspaceVersion(tx);
+    await bumpWorkspaceVersion(tx, userId);
 
     return tx.activity.findUniqueOrThrow({
       where: { id: newRow.id },
@@ -326,16 +345,18 @@ export async function createActivity(input: CreateActivityInput): Promise<Activi
 }
 
 export async function updateActivity(
+  userId: string,
   id: string,
   input: UpdateActivityInput
 ): Promise<ActivityDTO> {
   const data = validateUpdateActivity(input);
   const hasSubtasksUpdate = input.subtasks !== undefined;
   const cleanSubtasks = normalizeSubtasksList(input.subtasks);
+  assertSubtaskCount(cleanSubtasks.length);
 
   const updated = await prisma.$transaction(async (tx) => {
-    const { timer, profile } = await lockTimerSingletons(tx);
-    const existing = await tx.activity.findUnique({ where: { id } });
+    const { timer, profile } = await lockTimerSingletons(tx, userId);
+    const existing = await tx.activity.findUnique({ where: { id, userId } });
     if (!existing || existing.archivedAt !== null) {
       throw new NotFoundError(`Activity ${id} not found`);
     }
@@ -393,6 +414,8 @@ export async function updateActivity(
           }))
           .filter((item) => item.title.length > 0);
         if (validAdds.length > 0) {
+          const kept = await tx.subtask.count({ where: { activityId: id } });
+          assertSubtaskCount(kept + validAdds.length);
           await tx.subtask.createMany({
             data: validAdds.map((item) => ({
               activityId: id,
@@ -458,7 +481,7 @@ export async function updateActivity(
     let activeFrontChanged = false;
     if (rankingChanged && row.status === "QUEUED") {
       const allRows = await tx.activity.findMany({
-        where: { archivedAt: null },
+        where: { userId, archivedAt: null },
         orderBy: [{ position: "asc" }, { createdAt: "asc" }],
       });
       const prevFront = queueEngine.current(allRows);
@@ -484,12 +507,12 @@ export async function updateActivity(
       timer.accumulated === 0
     ) {
       await tx.timerState.update({
-        where: { id: 1 },
+        where: { userId },
         data: { durationMs: estimateToTimerMs(row.estimateMin) },
       });
     }
 
-    await bumpWorkspaceVersion(tx);
+    await bumpWorkspaceVersion(tx, userId);
 
     return tx.activity.findUniqueOrThrow({
       where: { id },
@@ -500,11 +523,11 @@ export async function updateActivity(
   return toActivityDTO(updated);
 }
 
-export async function deleteActivity(id: string): Promise<void> {
+export async function deleteActivity(userId: string, id: string): Promise<void> {
   const now = Date.now();
   await prisma.$transaction(async (tx) => {
-    const { timer, profile } = await lockTimerSingletons(tx);
-    const existing = await tx.activity.findUnique({ where: { id } });
+    const { timer, profile } = await lockTimerSingletons(tx, userId);
+    const existing = await tx.activity.findUnique({ where: { id, userId } });
     if (!existing || existing.archivedAt !== null) {
       throw new NotFoundError(`Activity ${id} not found`);
     }
@@ -519,7 +542,7 @@ export async function deleteActivity(id: string): Promise<void> {
     });
 
     const remaining = await tx.activity.findMany({
-      where: { archivedAt: null },
+      where: { userId, archivedAt: null },
       orderBy: [{ position: "asc" }, { createdAt: "asc" }],
     });
 
@@ -543,7 +566,7 @@ export async function deleteActivity(id: string): Promise<void> {
     if (timer.activityId === id) {
       const nextCur = queueEngine.current(remaining);
       await tx.timerState.update({
-        where: { id: 1 },
+        where: { userId },
         data: {
           activityId: nextCur?.id ?? null,
           status: "IDLE",
@@ -556,14 +579,14 @@ export async function deleteActivity(id: string): Promise<void> {
       });
     }
 
-    await bumpWorkspaceVersion(tx);
+    await bumpWorkspaceVersion(tx, userId);
   });
 }
 
-export async function restoreActivity(id: string): Promise<ActivityDTO> {
+export async function restoreActivity(userId: string, id: string): Promise<ActivityDTO> {
   const restored = await prisma.$transaction(async (tx) => {
-    const { timer, profile } = await lockTimerSingletons(tx);
-    const existing = await tx.activity.findUnique({ where: { id } });
+    const { timer, profile } = await lockTimerSingletons(tx, userId);
+    const existing = await tx.activity.findUnique({ where: { id, userId } });
     if (!existing) {
       throw new NotFoundError(`Activity ${id} not found`);
     }
@@ -575,9 +598,11 @@ export async function restoreActivity(id: string): Promise<ActivityDTO> {
     }
 
     const active = await tx.activity.findMany({
-      where: { archivedAt: null },
+      where: { userId, archivedAt: null },
       orderBy: [{ position: "asc" }, { createdAt: "asc" }],
     });
+
+    assertRoomForActivity(active.length);
 
     const restoredRow = await tx.activity.update({
       where: { id },
@@ -616,7 +641,7 @@ export async function restoreActivity(id: string): Promise<ActivityDTO> {
       await syncTimerToFrontActivity(tx, timer, curRow ?? null, Date.now(), profile);
     }
 
-    await bumpWorkspaceVersion(tx);
+    await bumpWorkspaceVersion(tx, userId);
 
     return tx.activity.findUniqueOrThrow({
       where: { id },
@@ -631,15 +656,15 @@ function maxSubtaskPosition(rows: Array<{ position: number }>): number {
   return rows.reduce((m, s) => Math.max(m, s.position), -1);
 }
 
-export async function addSubtask(activityId: string, title: string): Promise<SubtaskDTO> {
+export async function addSubtask(userId: string, activityId: string, title: string): Promise<SubtaskDTO> {
   const cleanTitle = title.trim();
   if (!cleanTitle) {
     throw new ValidationError("Subtask title is required");
   }
   const row = await prisma.$transaction(async (tx) => {
-    await lockTimerSingletons(tx);
+    await lockTimerSingletons(tx, userId);
     const activity = await tx.activity.findUnique({
-      where: { id: activityId },
+      where: { id: activityId, userId },
       select: { id: true, archivedAt: true },
     });
     if (!activity || activity.archivedAt !== null) {
@@ -650,6 +675,7 @@ export async function addSubtask(activityId: string, title: string): Promise<Sub
       where: { activityId },
       select: { position: true },
     });
+    assertSubtaskCount(existingRows.length + 1);
     const created = await tx.subtask.create({
       data: {
         activityId,
@@ -658,20 +684,23 @@ export async function addSubtask(activityId: string, title: string): Promise<Sub
         position: maxSubtaskPosition(existingRows) + 1,
       },
     });
-    await bumpWorkspaceVersion(tx);
+    await bumpWorkspaceVersion(tx, userId);
     return created;
   });
   return toSubtaskDTO(row);
 }
 
 export async function toggleSubtask(
+  userId: string,
   activityId: string,
   subtaskId: string,
   completed: boolean
 ): Promise<SubtaskDTO> {
   const row = await prisma.$transaction(async (tx) => {
-    await lockTimerSingletons(tx);
-    const existing = await tx.subtask.findUnique({ where: { id: subtaskId } });
+    await lockTimerSingletons(tx, userId);
+    const existing = await tx.subtask.findUnique({
+      where: { id: subtaskId, activity: { userId } },
+    });
     if (!existing || existing.activityId !== activityId) {
       throw new NotFoundError(`Subtask ${subtaskId} not found`);
     }
@@ -680,21 +709,23 @@ export async function toggleSubtask(
       where: { id: subtaskId },
       data: { completed },
     });
-    await bumpWorkspaceVersion(tx);
+    await bumpWorkspaceVersion(tx, userId);
     return updated;
   });
   return toSubtaskDTO(row);
 }
 
-export async function deleteSubtask(activityId: string, subtaskId: string): Promise<void> {
+export async function deleteSubtask(userId: string, activityId: string, subtaskId: string): Promise<void> {
   await prisma.$transaction(async (tx) => {
-    await lockTimerSingletons(tx);
-    const existing = await tx.subtask.findUnique({ where: { id: subtaskId } });
+    await lockTimerSingletons(tx, userId);
+    const existing = await tx.subtask.findUnique({
+      where: { id: subtaskId, activity: { userId } },
+    });
     if (!existing || existing.activityId !== activityId) {
       throw new NotFoundError(`Subtask ${subtaskId} not found`);
     }
 
     await tx.subtask.delete({ where: { id: subtaskId } });
-    await bumpWorkspaceVersion(tx);
+    await bumpWorkspaceVersion(tx, userId);
   });
 }

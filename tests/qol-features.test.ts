@@ -137,7 +137,7 @@ describe("ML model status & accepted feedback", () => {
     expect(offline.correctionsLearned).toBe(0);
   });
 
-  it("forwards isCorrection=false when feeding accepted ML predictions back", async () => {
+  it("forwards isCorrection=false when feeding accepted ML predictions back, only when turned on", async () => {
     let capturedBody = "{}";
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
       capturedBody = String(init?.body ?? "{}");
@@ -148,6 +148,12 @@ describe("ML model status & accepted feedback", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
+    vi.stubEnv("ML_FEEDBACK_ENABLED", "");
+    const correction = { title: "Private title", correctedType: "PRODUCTIVE" as const };
+    expect(await submitClassificationFeedback(correction)).toEqual({ saved: false });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    vi.stubEnv("ML_FEEDBACK_ENABLED", "true");
     await submitClassificationFeedback({
       title: "Refactor auth service",
       predictedType: "PRODUCTIVE",

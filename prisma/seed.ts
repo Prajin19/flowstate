@@ -4,9 +4,16 @@ import * as rewards from "../src/services/rewards";
 const prisma = new PrismaClient();
 
 async function main() {
-  const existingCount = await prisma.activity.count();
-  if (existingCount > 0) {
-    console.log("Database already seeded; skipping initial seed.");
+  const index = process.argv.indexOf("--email");
+  const email = index > 0 ? process.argv[index + 1]?.trim().toLowerCase() : undefined;
+  const user = email ? await prisma.user.findUnique({ where: { email } }) : null;
+  if (!user) {
+    throw new Error("Add the email of an existing account: npm run db:seed -- --email you@example.com");
+  }
+  const userId = user.id;
+
+  if ((await prisma.activity.count({ where: { userId } })) > 0) {
+    console.log("That account already has activities; nothing was added.");
     return;
   }
 
@@ -20,6 +27,7 @@ async function main() {
 
   const deepWork = await prisma.activity.create({
     data: {
+      userId,
       title: "Ship core API integration",
       category: "Engineering",
       type: "PRODUCTIVE",
@@ -33,6 +41,7 @@ async function main() {
 
   const walk = await prisma.activity.create({
     data: {
+      userId,
       title: "Midday walk & hydration",
       category: "Health",
       type: "RESTORATIVE",
@@ -46,6 +55,7 @@ async function main() {
 
   await prisma.activity.create({
     data: {
+      userId,
       title: "Review pull requests & architecture notes",
       category: "Engineering",
       type: "PRODUCTIVE",
@@ -59,6 +69,7 @@ async function main() {
 
   await prisma.activity.create({
     data: {
+      userId,
       title: "Inbox zero & weekly admin",
       category: "Operations",
       type: "ESSENTIAL",
@@ -71,9 +82,9 @@ async function main() {
   });
 
   const sessionData = [
-    { activityId: deepWork.id, startedAt: daysAgo(2, 9), durationMs: 25 * 60000 },
-    { activityId: walk.id, startedAt: daysAgo(1, 13), durationMs: 15 * 60000 },
-    { activityId: deepWork.id, startedAt: daysAgo(0, 9), durationMs: 20 * 60000 },
+    { userId, activityId: deepWork.id, startedAt: daysAgo(2, 9), durationMs: 25 * 60000 },
+    { userId, activityId: walk.id, startedAt: daysAgo(1, 13), durationMs: 15 * 60000 },
+    { userId, activityId: deepWork.id, startedAt: daysAgo(0, 9), durationMs: 20 * 60000 },
   ];
 
   await prisma.session.createMany({ data: sessionData });
@@ -84,13 +95,13 @@ async function main() {
   );
 
   await prisma.profile.upsert({
-    where: { id: 1 },
+    where: { userId },
     update: { xp: totalXp, dailyGoal: 60 },
-    create: { id: 1, xp: totalXp, dailyGoal: 60 },
+    create: { userId, xp: totalXp, dailyGoal: 60 },
   });
 
   await prisma.timerState.upsert({
-    where: { id: 1 },
+    where: { userId },
     update: {
       activityId: deepWork.id,
       status: "IDLE",
@@ -99,7 +110,7 @@ async function main() {
       accumulated: 0,
     },
     create: {
-      id: 1,
+      userId,
       activityId: deepWork.id,
       status: "IDLE",
       durationMs: deepWork.estimateMin * 60000,
@@ -108,7 +119,7 @@ async function main() {
     },
   });
 
-  console.log("Seeded Flowstate database successfully.");
+  console.log("Added sample activities to that account.");
 }
 
 main()

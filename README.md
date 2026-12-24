@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <strong>Live at <a href="https://flowstate-navy-six.vercel.app">flowstate-navy-six.vercel.app</a></strong> (private, login required)
+  <strong>Live at <a href="https://flowstate-navy-six.vercel.app">flowstate-navy-six.vercel.app</a></strong> (create a free account to try it)
 </p>
 
 <p align="center">
@@ -21,7 +21,7 @@
 
 A to-do list shows you everything at once and leaves you to choose. FLOWSTATE deals you **one card**. Work on it for a block of time, then finish it or slide it to the back of the deck. Every minute is logged, so by the end of the week you know where your time went.
 
-It is a full-stack web app for **one person**: one deck, one timer, one login. That's why the [live site](https://flowstate-navy-six.vercel.app) opens on a sign-in page and there is no public demo. The recording and screenshots below are the real app with sample data.
+It is a full-stack web app for **many people**. Sign up with an email and password, and you get your own private deck, timer, streaks and history. The recording and screenshots below are the real app with sample data.
 
 <p align="center">
   <img src="docs/readme/demo.webp" width="100%" alt="Screen recording: cards rotate to the back of the deck, Smart Rotate picks the next one, and a focus session starts.">
@@ -105,12 +105,12 @@ After 25 minutes of productive work in one block, or 45 minutes across several, 
 - **Estimate vs. actual:** where your planning is off. The app learns typical lengths per tag and suggests them for new cards.
 - **Export:** download your data as CSV or JSON.
 
-### Mini player, phone and login
+### Mini player, phone and accounts
 
-| Mini player | Phone | Private login |
+| Mini player | Phone | Your own account |
 |---|---|---|
-| <img src="docs/readme/player.webp" width="330" alt="Small player window with timer, pause, rotate and done buttons."> | <img src="docs/readme/mobile.webp" width="200" alt="FLOWSTATE on a phone screen."> | <img src="docs/readme/login.webp" width="330" alt="Sign-in page with a password field."> |
-| A small window to keep beside your work. It can be installed as a desktop app. | The same deck on a small screen. | One password locks every page and all data. |
+| <img src="docs/readme/player.webp" width="330" alt="Small player window with timer, pause, rotate and done buttons."> | <img src="docs/readme/mobile.webp" width="200" alt="FLOWSTATE on a phone screen."> | <img src="docs/readme/login.webp" width="330" alt="Sign-up page with name, email and password fields."> |
+| A small window to keep beside your work. It can be installed as a desktop app. | The same deck on a small screen. | Email and password only. Change your password, export your data, sign out everywhere or delete the account at any time. |
 
 ## Deal yourself in
 
@@ -123,11 +123,16 @@ Copy-Item .env.example .env
 npm install
 docker compose up -d --wait
 npm run db:migrate
-npm run db:seed
 npm run dev
 ```
 
-Open http://localhost:3000. `db:seed` adds sample activities and is optional. In development the app only accepts connections from your own PC, and needs no login unless you set one up.
+Open http://localhost:3000 and create an account. In development the app only accepts connections from your own PC.
+
+To fill an empty account with sample activities:
+
+```powershell
+npm run db:seed -- --email you@example.com
+```
 
 Type suggestions are optional too. To turn them on, follow [`ml-classifier/README.md`](ml-classifier/README.md). Without them you choose the type yourself.
 
@@ -196,11 +201,33 @@ sequenceDiagram
 
 ```mermaid
 erDiagram
+    User ||--o{ Activity : "owns"
+    User ||--o| TimerState : "has one"
+    User ||--o| Profile : "has one"
+    User ||--o{ AchievementUnlock : "earns"
+    User ||--o{ AuthSession : "is signed in on"
+    User ||--o{ Account : "signs in with"
     Activity ||--o{ Session : "logs time in"
     Activity ||--o{ Subtask : "has steps"
     Activity |o--o{ TimerState : "is timed by"
+    User {
+        string id PK
+        string email UK
+        string name
+    }
+    AuthSession {
+        string id PK
+        string userId FK
+        datetime expiresAt
+    }
+    Account {
+        string id PK
+        string userId FK
+        string password "hashed"
+    }
     Activity {
         string id PK
+        string userId FK
         string title
         enum type
         int priority
@@ -211,6 +238,7 @@ erDiagram
     }
     Session {
         string id PK
+        string userId FK
         string activityId FK
         datetime startedAt
         int durationMs
@@ -223,23 +251,24 @@ erDiagram
         boolean completed
     }
     TimerState {
-        int id PK "always 1"
+        string userId PK
         string activityId FK
         enum status
         datetime startedAt
         int version
     }
     Profile {
-        int id PK "always 1"
+        string userId PK
         int xp
         int dailyGoal
         string timezone
     }
     AchievementUnlock {
+        string userId PK
         string id PK
         string unlockedDay
     }
-    LoginAttempt {
+    UsageCounter {
         string key PK "keyed hash"
         int count
         datetime windowStart
@@ -274,17 +303,20 @@ It trains on 320 short example titles, 80 per type. Accuracy is **89.7%** in 5-f
 | "Today" is wrong outside UTC | Streaks, habits and reviews use your own time zone. |
 | An ML service goes down | Requests stop after 1.5 seconds and you can still add activities. |
 | A model that guesses confidently | Low-confidence and close-call predictions are flagged for you to check. |
-| A private app on a public address | Everything is locked unless explicitly made public. |
+| Private data in a shared app | Every query is limited to the signed-in person, and the database itself rejects a focus session whose owner doesn't match its activity. Someone else's record looks the same as a missing one. |
+| Two people sharing a browser | An open tab stays tied to whoever opened it, and reloads if someone else signs in. |
 
 <details>
 <summary><b>Security details</b></summary>
 
-- The password is stored only as a salted scrypt hash and compared in constant time.
-- The session is an HMAC-signed cookie that lasts 30 days.
-- Five wrong passwords from one address block it for up to 15 minutes. A higher overall limit covers guesses spread across addresses.
-- Addresses in the sign-in log are stored only as keyed hashes.
+- Accounts use [Better Auth](https://www.better-auth.com). Passwords are stored only as salted scrypt hashes.
+- Sessions last 30 days, are checked in the database on every request, and can be ended on every device.
+- Everything is locked unless explicitly made public. A test finds every page and route on disk and fails if one skips the sign-in check.
+- Each network address gets 5 sign-in tries per 15 minutes and 5 sign-ups per hour. Addresses are stored only as keyed hashes.
+- Each person can make 120 changes a minute and 20 exports an hour, and keep 500 activities, so nobody can use up the shared hosting.
+- Emails are not confirmed and a forgotten password cannot be reset. The app never sends email.
 - Requests that change data are rejected if they come from another site.
-- If the login settings are missing, the hosted app stays locked instead of opening up.
+- If the account settings are missing, the hosted app stays locked instead of opening up.
 
 </details>
 
@@ -292,10 +324,10 @@ It trains on 320 short example titles, 80 per type. Accuracy is **89.7%** in 5-f
 
 | What | How much |
 |---|---|
-| Automated tests | 113 for the app, 3 for the classifier |
-| API routes | 15 |
-| Database tables | 7 |
-| TypeScript in `src` | about 11,700 lines, plus 4,000 lines of tests |
+| Automated tests | 122 for the app, 3 for the classifier |
+| API routes | 14 |
+| Database tables | 11 |
+| TypeScript in `src` | about 12,400 lines, plus 4,400 lines of tests |
 | Checks on every push | lint, types, tests against real PostgreSQL, production build |
 
 ## Project map
@@ -304,7 +336,7 @@ It trains on 320 short example titles, 80 per type. Accuracy is **89.7%** in 5-f
 src/app/          pages and API routes
 src/components/   card deck, queue, mini player, dashboards
 src/services/     timer, queue, review and analytics
-src/lib/          habits, time zones, login, scheduling helpers
+src/lib/          habits, time zones, accounts, scheduling helpers
 src/stores/       client state
 prisma/           schema, migrations and sample data
 ml-classifier/    FastAPI service, training data and model
@@ -333,7 +365,12 @@ Don't use `prisma db push` on a database whose data you want to keep.
 ## Put it online (Vercel + Neon)
 
 1. Create a Neon project and copy both connection strings: **pooled** and **direct**.
-2. Run `npm run auth:setup` and choose a password. It prints two settings and saves nothing.
+2. Create a secret for sign-in and keep it private:
+
+   ```powershell
+   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+   ```
+
 3. Push this repo to GitHub and import it in Vercel.
 4. In Vercel, add these variables for **Production** only:
 
@@ -341,16 +378,20 @@ Don't use `prisma db push` on a database whose data you want to keep.
    |---|---|
    | `DATABASE_URL` | Neon's pooled connection string |
    | `DIRECT_URL` | Neon's direct connection string |
-   | `APP_PASSWORD_HASH` | from step 2, without the quotes |
-   | `SESSION_SECRET` | from step 2, without the quotes |
+   | `BETTER_AUTH_SECRET` | the secret from step 2 |
+   | `BETTER_AUTH_URL` | your site's address, such as `https://your-app.vercel.app` |
 
 5. In Vercel's function settings, choose the region closest to your Neon database.
 6. Deploy. Each production deploy applies new migrations before building.
 
-Without the two login settings, the hosted app stays locked. Don't run `db:seed` against the hosted database unless you want the sample activities.
+Without the two `BETTER_AUTH` settings, nobody can sign in. Replacing the secret signs everyone out.
 
-**Changing the password:** run `npm run auth:setup` again, replace both settings and redeploy. This also signs out every device.
+**Upgrading from the single-user version:** your existing data is kept, but belongs to nobody until you claim it. Create your account in the app first, then run this with `DATABASE_URL` pointing at that database. The account must still be empty:
+
+```powershell
+npm run data:claim -- --email you@example.com
+```
 
 **Monitoring:** `/api/health` is public and only reports whether the database is reachable.
 
-**Backups:** Neon's free plan only lets you go back a few hours. Export your data now and then with the JSON button on the Weekly Review page, or use `pg_dump` with the direct connection string.
+**Backups:** Neon's free plan only lets you go back a few hours. Use `pg_dump` with the direct connection string now and then to back up everyone's data. Each person can also export their own.

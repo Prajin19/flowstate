@@ -171,6 +171,8 @@ const noopStorage: StateStorage = {
   removeItem: () => { },
 };
 
+export const PREFERENCES_KEY = "flowstate-preferences";
+
 export const useFlowstateStore = create<FlowstateStore>()(
   persist(
     (set, get) => ({
@@ -847,7 +849,7 @@ export const useFlowstateStore = create<FlowstateStore>()(
       },
     }),
     {
-      name: "flowstate-preferences",
+      name: PREFERENCES_KEY,
       storage: createJSONStorage(() =>
         typeof window !== "undefined" && window.localStorage
           ? window.localStorage

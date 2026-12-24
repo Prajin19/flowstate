@@ -10,15 +10,16 @@
     "test": "vitest run",
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc --noEmit",
-    "auth:setup": "tsx scripts/auth-setup.ts",
     "db:migrate": "node scripts/migrate-deploy.mjs",
     "db:migrate:new": "prisma migrate dev",
-    "db:seed": "tsx prisma/seed.ts"
+    "db:seed": "tsx prisma/seed.ts",
+    "data:claim": "tsx scripts/claim-data.ts"
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",
     "@radix-ui/react-dialog": "^1.1.2",
     "@radix-ui/react-slot": "^1.1.0",
+    "better-auth": "^1.7.31",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^0.460.0",
@@ -44,7 +45,8 @@
     "tailwindcss-animate": "^1.0.7",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0",
-    "vitest": "^2.1.0"
+    "vite": "^8.4.5",
+    "vitest": "^4.1.12"
   },
   "overrides": {
     "next": {

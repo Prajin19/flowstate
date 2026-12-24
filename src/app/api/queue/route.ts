@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { apiErrorResponse, parseJsonBody } from "@/lib/api-error";
+import { requireWriter } from "@/lib/current-user";
 import { queueActionSchema } from "@/lib/schemas";
 import { getWorkspaceState } from "@/services/analytics-service";
 import {
@@ -17,36 +18,37 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
   try {
+    const user = await requireWriter();
     const body = await parseJsonBody(req, queueActionSchema);
 
     switch (body.action) {
       case "rotate":
-        await rotateQueue();
+        await rotateQueue(user.id);
         break;
       case "smartRotate":
-        await smartRotateQueue();
+        await smartRotateQueue(user.id);
         break;
       case "prioritize":
-        await prioritizeQueue();
+        await prioritizeQueue(user.id);
         break;
       case "syncRecurring":
-        await syncRecurringActivities();
+        await syncRecurringActivities(user.id);
         break;
       case "complete":
-        await completeCurrentActivity();
+        await completeCurrentActivity(user.id);
         break;
       case "pause":
-        await pauseQueuedActivity(body.id);
+        await pauseQueuedActivity(user.id, body.id);
         break;
       case "resume":
-        await resumePausedActivity(body.id);
+        await resumePausedActivity(user.id, body.id);
         break;
       case "reorder":
-        await reorderQueuedActivity(body.id, body.newIndex);
+        await reorderQueuedActivity(user.id, body.id, body.newIndex);
         break;
     }
 
-    const state = await getWorkspaceState();
+    const state = await getWorkspaceState(user.id);
     return NextResponse.json({ state });
   } catch (err) {
     return apiErrorResponse(err);

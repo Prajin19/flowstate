@@ -19,10 +19,12 @@ export type ProfileUnlockContext = Pick<Profile, "xp" | "dailyGoal" | "timezone"
  */
 export async function syncAchievementUnlocksInTx(
   tx: DbClient,
+  userId: string,
   nowMs: number = Date.now(),
   profileSnapshot?: ProfileUnlockContext
 ): Promise<string[]> {
   const existing = await tx.achievementUnlock.findMany({
+    where: { userId },
     select: { id: true },
   });
   const alreadyUnlocked = new Set(existing.map((e) => e.id));
@@ -32,7 +34,7 @@ export async function syncAchievementUnlocksInTx(
 
   const now = new Date(nowMs);
   const profile =
-    profileSnapshot ?? (await tx.profile.findUnique({ where: { id: 1 } }));
+    profileSnapshot ?? (await tx.profile.findUnique({ where: { userId } }));
 
   const xp = profile?.xp ?? 0;
   const dailyGoal = profile?.dailyGoal ?? 60;
@@ -42,6 +44,7 @@ export async function syncAchievementUnlocksInTx(
 
   const [sessionAgg, dayRows, completedCount] = await Promise.all([
     tx.session.aggregate({
+      where: { userId },
       _sum: { durationMs: true },
       _count: { _all: true },
     }),
@@ -51,10 +54,11 @@ export async function syncAchievementUnlocksInTx(
         COALESCE(SUM(s."durationMs"), 0)::bigint AS "totalMs"
       FROM "Session" s
       WHERE s."startedAt" >= ${cutoff}
+        AND s."userId" = ${userId}
       GROUP BY 1
     `,
     tx.activity.count({
-      where: { status: "COMPLETED", archivedAt: null },
+      where: { userId, status: "COMPLETED", archivedAt: null },
     }),
   ]);
 
@@ -90,6 +94,7 @@ export async function syncAchievementUnlocksInTx(
 
   await tx.achievementUnlock.createMany({
     data: newlyEarned.map((id) => ({
+      userId,
       id,
       unlockedAt: now,
       unlockedDay: todayStr,

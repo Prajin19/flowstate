@@ -7,14 +7,15 @@ import { bumpWorkspaceVersion, lockTimerSingletons } from "@/services/session-he
 import type { WeeklyReviewDTO } from "@/types/flowstate";
 
 export async function updateSessionNote(
+  userId: string,
   sessionId: string,
   rawNote: string
 ): Promise<{ id: string; note: string | null }> {
   const trimmed = rawNote.trim();
   return prisma.$transaction(async (tx) => {
-    await lockTimerSingletons(tx);
+    await lockTimerSingletons(tx, userId);
     const existing = await tx.session.findUnique({
-      where: { id: sessionId },
+      where: { id: sessionId, userId },
       select: { id: true },
     });
     if (!existing) {
@@ -22,11 +23,11 @@ export async function updateSessionNote(
     }
 
     const updated = await tx.session.update({
-      where: { id: sessionId },
+      where: { id: sessionId, userId },
       data: { note: trimmed.length > 0 ? trimmed : null },
       select: { id: true, note: true },
     });
-    await bumpWorkspaceVersion(tx);
+    await bumpWorkspaceVersion(tx, userId);
     return updated;
   });
 }
@@ -34,15 +35,15 @@ export async function updateSessionNote(
 /**
  * Loads the trailing 7-day weekly review in the user's configured timezone (read-only).
  */
-export async function getWeeklyReview(): Promise<WeeklyReviewDTO> {
+export async function getWeeklyReview(userId: string): Promise<WeeklyReviewDTO> {
   const now = new Date();
   // 9-day UTC buffer ensures full 7 local calendar days across any UTC-12..UTC+14 timezone.
   const cutoff = new Date(now.getTime() - 9 * 24 * 60 * 60 * 1000);
 
   const [profile, sessionRows, rotatedActivities, categoryEstimates] = await Promise.all([
-    prisma.profile.findUnique({ where: { id: 1 } }),
+    prisma.profile.findUnique({ where: { userId } }),
     prisma.session.findMany({
-      where: { startedAt: { gte: cutoff } },
+      where: { userId, startedAt: { gte: cutoff } },
       orderBy: { startedAt: "desc" },
       select: {
         id: true,
@@ -62,6 +63,7 @@ export async function getWeeklyReview(): Promise<WeeklyReviewDTO> {
     }),
     prisma.activity.findMany({
       where: {
+        userId,
         archivedAt: null,
         rotateCount: { gt: 0 },
       },
@@ -78,7 +80,7 @@ export async function getWeeklyReview(): Promise<WeeklyReviewDTO> {
         estimateMin: true,
       },
     }),
-    fetchLearnedCategoryEstimates(),
+    fetchLearnedCategoryEstimates(userId),
   ]);
 
   return buildWeeklyReview({

@@ -36,10 +36,6 @@ export const subtaskChangesSchema = z.object({
   deleteIds: z.array(z.string().trim().min(1)).max(30).optional(),
 });
 
-export const loginSchema = z.object({
-  password: z.string().min(1, "Enter your password").max(200),
-});
-
 export const createActivitySchema = z.object({
   title: z.string().trim().min(1, "Activity title is required").max(140),
   category: z.string().trim().max(80).optional(),

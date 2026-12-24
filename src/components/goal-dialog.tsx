@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { userScopedKey } from "@/lib/active-user";
 import { useFlowstateStore } from "@/stores/flowstate-store";
 
 interface GoalDialogProps {
@@ -66,9 +67,9 @@ export function GoalDialog({
     e.preventDefault();
     if (typeof window !== "undefined") {
       if (timezone === "UTC") {
-        window.localStorage.setItem("flowstate_tz_manual", "1");
+        window.localStorage.setItem(userScopedKey("flowstate_tz_manual"), "1");
       } else {
-        window.localStorage.removeItem("flowstate_tz_manual");
+        window.localStorage.removeItem(userScopedKey("flowstate_tz_manual"));
       }
     }
     const ok = await updateProfile({ dailyGoal: goal, timezone });

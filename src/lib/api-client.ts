@@ -1,3 +1,5 @@
+import { ACTIVE_USER_HEADER, getActiveUser } from "@/lib/active-user";
+
 function tryParseJson(raw: string): unknown | undefined {
   if (!raw.trim()) return undefined;
   try {
@@ -47,14 +49,16 @@ export async function parseApiResponse<T>(res: Response): Promise<T> {
 }
 
 export async function apiRequest<T>(url: string, init?: RequestInit): Promise<T> {
+  const activeUser = getActiveUser();
   const res = await fetch(url, {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...(activeUser ? { [ACTIVE_USER_HEADER]: activeUser } : {}),
       ...(init?.headers ?? {}),
     },
   });
-  // The login expired or was ended elsewhere: go back to the login page, then return here.
+  // The login expired, was ended elsewhere, or now belongs to someone else: go back to the login page, then return here.
   if (res.status === 401 && typeof window !== "undefined") {
     const here = `${window.location.pathname}${window.location.search}`;
     window.location.assign(`/login?next=${encodeURIComponent(here)}`);
